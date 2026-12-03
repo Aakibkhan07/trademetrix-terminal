@@ -62,6 +62,7 @@ from routes.v1_strategy_runtime import router as strategy_runtime_router
 from broker_connect.routes.broker_connect import router as broker_connect_router
 from broker_connect.execution.routes import router as exec_router
 from routes.v1_reports import router as reports_router
+from routes.v1_tracker import router as tracker_router
 from routes.v1_forward import router as forward_router
 
 logger = logging.getLogger(__name__)
@@ -209,6 +210,11 @@ async def lifespan(app: FastAPI):
     _background_tasks.append(asyncio.ensure_future(_start_watchdog()))
     _background_tasks.append(asyncio.ensure_future(_start_webhook_retry()))
     _background_tasks.append(asyncio.ensure_future(_start_telegram()))
+    # Read-only Trade Tracker: pulls clients' trade books during market hours.
+    if os.getenv("TRACKER_SYNC_ENABLED", "1") == "1":
+        from tracker.sync import tracker_sync_service
+
+        _background_tasks.append(asyncio.ensure_future(tracker_sync_service.run_forever()))
     from market.symbol_master import symbol_master
     await symbol_master.start_auto_sync()
     # Warm the Dhan instrument master BEFORE the OMS worker starts.
@@ -429,6 +435,7 @@ app.include_router(forward_router, prefix="/api/v1")
 app.include_router(broker_connect_router)   # /api/broker/*  (self-serve OAuth)
 app.include_router(exec_router)             # /api/exec/*   (admin-only fan-out)
 app.include_router(reports_router, prefix="/api/v1")  # /api/v1/reports/* (daily institutional)
+app.include_router(tracker_router, prefix="/api/v1")  # /api/v1/tracker/* (read-only trade tracker)
 
 _prewarm_lazy_routes(app)
 
