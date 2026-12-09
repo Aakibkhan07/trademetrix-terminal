@@ -86,7 +86,7 @@ class DhanAdapter(BaseBroker, BrokerAdapterBase):
 
     async def _exchange_auth_code(self, client_id: str, client_secret: str, auth_code: str) -> Session:
         from core.config import settings
-        redirect_uri = settings.dhan_redirect_uri or "https://api.ai.trademetrix.tech/api/v1/brokers/dhan/callback"
+        redirect_uri = settings.dhan_redirect_uri or "https://api.trademetrix.co/api/v1/brokers/dhan/callback"
         client = await self._get_client()
         resp = await client.post(
             f"{self._base_url}/oauth/token",

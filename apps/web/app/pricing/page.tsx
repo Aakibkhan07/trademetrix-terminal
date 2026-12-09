@@ -202,7 +202,7 @@ export default function PricingPage() {
           <p className="t-faint" style={{ fontSize: 13, margin: '0 0 12px' }}>
             Starting at ₹5,00,000/year · Custom pricing available
           </p>
-          <a href="mailto:info@trademetrix.tech" className="t-btn t-btn-sm" style={{ fontSize: 12 }}>
+          <a href="mailto:info@trademetrix.co" className="t-btn t-btn-sm" style={{ fontSize: 12 }}>
             Contact Sales
           </a>
         </div>

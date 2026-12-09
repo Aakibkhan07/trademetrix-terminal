@@ -24,7 +24,7 @@ from engine.gate import execute_order, get_mirror_recipients, scaled_qty
 _squareoff = SquareoffService()
 from strategies import get_strategy_catalog, get_strategy_category, get_strategy_tier, list_strategies
 
-FYERS_REDIRECT_URI = os.getenv("FYERS_REDIRECT_URI") or settings.fyers_redirect_uri or "https://api.ai.trademetrix.tech/api/v1/brokers/fyers/callback"
+FYERS_REDIRECT_URI = os.getenv("FYERS_REDIRECT_URI") or settings.fyers_redirect_uri or "https://api.trademetrix.co/api/v1/brokers/fyers/callback"
 
 ALLOWED_TIERS = {"free", "starter", "pro", "enterprise"}
 LEGACY_TIER_TO_SUB = {

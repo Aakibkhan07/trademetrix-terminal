@@ -76,7 +76,7 @@ export default function HelpPage() {
         </div>
         <div className="t-panel-body" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 14, fontSize: 14, lineHeight: 1.65, color: 'var(--text-sub)' }}>
           {[
-            { n: '1', t: 'Account Banao (30 sec)', d: 'ai.trademetrix.tech/auth → Sign Up → email/password → verify → auto /live pe pahunch jaoge. Problem ho toh isi page pe Feedback bhejo.' },
+            { n: '1', t: 'Account Banao (30 sec)', d: 'ai.trademetrix.co/auth → Sign Up → email/password → verify → auto /live pe pahunch jaoge. Problem ho toh isi page pe Feedback bhejo.' },
             { n: '2', t: 'Broker Connect (2 min) — sabse zaroori', d: 'Fyers/Zerodha/Dhan/Upstox: /brokers → Connect → apna API Key/Secret dalo → Allow karo → Active + Token valid dikhega. Angel/Kotak: Client Code + Password + API Key + TOTP Secret dalo → Active. Token roz expire hota hai (SEBI) — subah Re-auth dabao, Telegram pe T-60min alert aayega. Aapka Secret encrypted vault me save hota hai, .env me nahi.' },
             { n: '3', t: 'Paper Trading se Start (Risk 0)', d: '/live ya /paper pe NIFTY/BANKNIFTY → Quick Trade → Buy 1 lot → Paper mode me FILLED dikhega, real paisa nahi katega. /positions pe Paper P&L live dekho.' },
             { n: '4', t: 'Strategy Banao', d: '/strategies/builder → + New Strategy → NIFTY + Weekly + 09:15-15:15 → Legs jodo (Buy CE + Sell PE) → right me Payoff Lab me MAX PROFIT/Breakeven dekho → Save → Activity me Paper deploy.' },

@@ -3,43 +3,43 @@ import type { MetadataRoute } from 'next';
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
     {
-      url: 'https://ai.trademetrix.tech',
+      url: 'https://ai.trademetrix.co',
       lastModified: new Date(),
       changeFrequency: 'weekly',
       priority: 1,
     },
     {
-      url: 'https://ai.trademetrix.tech/pricing',
+      url: 'https://ai.trademetrix.co/pricing',
       lastModified: new Date(),
       changeFrequency: 'monthly',
       priority: 0.8,
     },
     {
-      url: 'https://ai.trademetrix.tech/legal/privacy',
+      url: 'https://ai.trademetrix.co/legal/privacy',
       lastModified: new Date(),
       changeFrequency: 'yearly',
       priority: 0.3,
     },
     {
-      url: 'https://ai.trademetrix.tech/legal/terms',
+      url: 'https://ai.trademetrix.co/legal/terms',
       lastModified: new Date(),
       changeFrequency: 'yearly',
       priority: 0.3,
     },
     {
-      url: 'https://ai.trademetrix.tech/legal/disclaimer',
+      url: 'https://ai.trademetrix.co/legal/disclaimer',
       lastModified: new Date(),
       changeFrequency: 'yearly',
       priority: 0.3,
     },
     {
-      url: 'https://ai.trademetrix.tech/legal/risk-disclosure',
+      url: 'https://ai.trademetrix.co/legal/risk-disclosure',
       lastModified: new Date(),
       changeFrequency: 'yearly',
       priority: 0.3,
     },
     {
-      url: 'https://ai.trademetrix.tech/legal/refund',
+      url: 'https://ai.trademetrix.co/legal/refund',
       lastModified: new Date(),
       changeFrequency: 'yearly',
       priority: 0.3,

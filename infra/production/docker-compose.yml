@@ -54,8 +54,8 @@ services:
     environment:
       ENV: production
       REDIS_URL: redis://redis:6379/0
-      CORS_ORIGINS: https://ai.trademetrix.tech
-      COOKIE_DOMAIN: .trademetrix.tech
+      CORS_ORIGINS: https://ai.trademetrix.co
+      COOKIE_DOMAIN: .trademetrix.co
       LOG_LEVEL: INFO
       # Dhan instrument master: serve from the mmap'd store instead of Python objects.
       # Measured on the real master (140,271 contracts): ~198 MB resident as objects vs
@@ -103,8 +103,8 @@ services:
       - trademetrix
     env_file: ../../apps/web/.env
     environment:
-      NEXT_PUBLIC_API_URL: https://api.ai.trademetrix.tech/api/v1
-      NEXT_PUBLIC_WS_URL: wss://api.ai.trademetrix.tech/api/v1/marketdata/ws
+      NEXT_PUBLIC_API_URL: https://api.ai.trademetrix.co/api/v1
+      NEXT_PUBLIC_WS_URL: wss://api.ai.trademetrix.co/api/v1/marketdata/ws
       HOSTNAME: 0.0.0.0
     depends_on:
       api:
@@ -168,7 +168,7 @@ services:
       - trademetrix
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
-      GF_SERVER_ROOT_URL: https://monitor.ai.trademetrix.tech
+      GF_SERVER_ROOT_URL: https://monitor.trademetrix.co
       GF_INSTALL_PLUGINS: "grafana-piechart-panel"
     volumes:
       - grafana-data:/var/lib/grafana

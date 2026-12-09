@@ -56,7 +56,7 @@ class AuthCodeInput(BaseModel):
 
 
 def _frontend_url() -> str:
-    return f"{settings.frontend_url or 'https://ai.trademetrix.tech'}/brokers"
+    return f"{settings.frontend_url or 'https://ai.trademetrix.co'}/brokers"
 
 
 @router.get("/list")
@@ -280,7 +280,7 @@ async def broker_capabilities():
 # ── Zerodha Kite Connect (request_token flow — not OAuth) ──────────────────
 
 ZERODHA_LOGIN_URL = "https://kite.trade/connect/login"
-ZERODHA_REDIRECT_URI = settings.zerodha_redirect_uri or f"{settings.frontend_url or 'https://ai.trademetrix.tech'}/brokers/zerodha/callback"
+ZERODHA_REDIRECT_URI = settings.zerodha_redirect_uri or f"{settings.frontend_url or 'https://ai.trademetrix.co'}/brokers/zerodha/callback"
 
 
 @router.get("/zerodha/login-url")

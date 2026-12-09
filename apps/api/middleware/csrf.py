@@ -67,7 +67,7 @@ class CSRFProtectMiddleware(BaseHTTPMiddleware):
                 )
 
         # `SameSite=None` exists so the cookie survives the cross-site hop between the web origin
-        # and this API in production (ai.trademetrix.tech -> api.ai.trademetrix.tech). But a
+        # and this API in production (ai.trademetrix.co -> api.trademetrix.co). But a
         # `SameSite=None` cookie **must** carry `Secure`, and every browser rejects one that does
         # not — the whole cookie is dropped, silently.
         #

@@ -155,7 +155,7 @@ async def send_telegram_alert(message: str, parse_mode: str = "HTML") -> bool:
         return False
 
 
-RESEND_FROM = "TradeMetrix <noreply@trademetrix.tech>"
+RESEND_FROM = "TradeMetrix <noreply@trademetrix.co>"
 
 
 async def send_email_resend(

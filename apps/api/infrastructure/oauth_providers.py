@@ -10,7 +10,7 @@ from core.config import settings
 
 logger = logging.getLogger(__name__)
 
-FYERS_REDIRECT_URI = settings.fyers_redirect_uri or "https://api.ai.trademetrix.tech/api/v1/brokers/fyers/callback"
+FYERS_REDIRECT_URI = settings.fyers_redirect_uri or "https://api.trademetrix.co/api/v1/brokers/fyers/callback"
 
 
 class FyersOAuthProvider(BrokerOAuthProvider):
@@ -133,7 +133,7 @@ def get_oauth_provider(broker: str) -> BrokerOAuthProvider:
 def get_redirect_uri(broker: str) -> str:
     redirect_map = {
         "fyers": FYERS_REDIRECT_URI,
-        "dhan": settings.dhan_redirect_uri or "https://api.ai.trademetrix.tech/api/v1/brokers/dhan/callback",
-        "upstox": settings.upstox_redirect_uri or "https://api.ai.trademetrix.tech/api/v1/brokers/upstox/callback",
+        "dhan": settings.dhan_redirect_uri or "https://api.trademetrix.co/api/v1/brokers/dhan/callback",
+        "upstox": settings.upstox_redirect_uri or "https://api.trademetrix.co/api/v1/brokers/upstox/callback",
     }
     return redirect_map.get(broker, "")

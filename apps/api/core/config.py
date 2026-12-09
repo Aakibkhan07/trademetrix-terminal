@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_password: str = ""
-    smtp_from: str = "noreply@trademetrix.tech"
+    smtp_from: str = "noreply@trademetrix.co"
 
     resend_api_key: str = ""
 
@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     dotenv_key: str = ""
     env: str = "development"
     tradingview_webhook_secret: str = ""
-    frontend_url: str = "https://ai.trademetrix.tech"
+    frontend_url: str = "https://ai.trademetrix.co"
     fyers_redirect_uri: str = ""
     dhan_redirect_uri: str = ""
     upstox_redirect_uri: str = ""

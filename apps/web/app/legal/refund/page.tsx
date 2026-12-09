@@ -5,7 +5,7 @@ export default function RefundPage() {
       <h1 className="t-page-title">Refund Policy</h1>
       <p className="t-sub" style={{ fontSize: 16, marginBottom: 20 }}>Last updated: July 4, 2026</p>
       <div className="t-panel" style={{ padding: 20, fontSize: 14, lineHeight: 1.7 }}>
-        <p>No refund policy applicable as the platform does not process payments directly. All access-related inquiries can be directed to support@trademetrix.tech.</p>
+        <p>No refund policy applicable as the platform does not process payments directly. All access-related inquiries can be directed to support@trademetrix.co.</p>
       </div>
     </div>
   )

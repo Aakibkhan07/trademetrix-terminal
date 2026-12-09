@@ -15,7 +15,7 @@ export default function PrivacyPage() {
         <h3>Security</h3>
         <p>We use encryption at rest and in transit. Broker credentials are encrypted with Fernet symmetric encryption.</p>
         <h3>Your Rights</h3>
-        <p>You can access, correct, or delete your data by contacting support@trademetrix.tech.</p>
+        <p>You can access, correct, or delete your data by contacting support@trademetrix.co.</p>
       </div>
     </div>
   )

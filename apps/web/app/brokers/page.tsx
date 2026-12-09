@@ -483,7 +483,7 @@ export default function BrokersPage() {
           }}>
             <span style={{ color: 'var(--cyan)' }}>POST</span>{' '}
             <span style={{ color: 'var(--text)' }}>
-              {process.env.NEXT_PUBLIC_API_URL || 'https://api.ai.trademetrix.tech/api/v1'}/tradingview/webhook
+              {process.env.NEXT_PUBLIC_API_URL || 'https://api.trademetrix.co/api/v1'}/tradingview/webhook
             </span>
           </div>
           <div className="t-grid-2" style={{ gap: 8, fontSize: 13, marginBottom: 8 }}>

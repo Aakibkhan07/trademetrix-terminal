@@ -9,7 +9,7 @@
 //      loaders with **zero** network requests: the server-rendered HTML arrives, and nothing
 //      after it ever runs. It looks like a data-loading bug and is not one.
 //   2. The API's own origin in `connect-src`. It was hardcoded to
-//      `https://api.ai.trademetrix.tech`, so pointing `NEXT_PUBLIC_API_URL` anywhere else was
+//      `https://api.ai.trademetrix.co`, so pointing `NEXT_PUBLIC_API_URL` anywhere else was
 //      silently overridden by this header — the browser blocked every call with a CSP error
 //      while the config file looked correct.
 //
@@ -24,7 +24,7 @@ const isDev = process.env.NODE_ENV !== 'production';
 
 /** Scheme + host + port of the API, without its path, as CSP `connect-src` wants it. */
 function apiOrigins(rawUrl) {
-  const base = rawUrl || 'https://api.ai.trademetrix.tech/api/v1';
+  const base = rawUrl || 'https://api.ai.trademetrix.co/api/v1';
   try {
     const u = new URL(base);
     const http = `${u.protocol}//${u.host}`;
@@ -33,7 +33,7 @@ function apiOrigins(rawUrl) {
   } catch {
     // A malformed URL must not produce a policy with an `undefined` in it, which would be
     // silently ignored by the browser and leave connect-src effectively empty.
-    return 'https://api.ai.trademetrix.tech wss://api.ai.trademetrix.tech';
+    return 'https://api.ai.trademetrix.co wss://api.ai.trademetrix.co';
   }
 }
 
@@ -61,8 +61,8 @@ const securityHeaders = [
 const nextConfig = {
   images: {
     remotePatterns: [
-      { protocol: 'https', hostname: 'ai.trademetrix.tech' },
-      { protocol: 'https', hostname: 'api.ai.trademetrix.tech' },
+      { protocol: 'https', hostname: 'ai.trademetrix.co' },
+      { protocol: 'https', hostname: 'api.ai.trademetrix.co' },
     ],
   },
   poweredByHeader: false,

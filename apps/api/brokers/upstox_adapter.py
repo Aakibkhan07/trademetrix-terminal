@@ -94,7 +94,7 @@ class UpstoxAdapter(BaseBroker, BrokerAdapterBase):
 
     async def _exchange_auth_code(self, api_key: str, secret_key: str, auth_code: str) -> Session:
         from core.config import settings
-        redirect_uri = settings.upstox_redirect_uri or "https://api.ai.trademetrix.tech/api/v1/brokers/upstox/callback"
+        redirect_uri = settings.upstox_redirect_uri or "https://api.trademetrix.co/api/v1/brokers/upstox/callback"
         client = await self._get_client()
         resp = await client.post(
             f"{self._base_url}/login/authorization/token",

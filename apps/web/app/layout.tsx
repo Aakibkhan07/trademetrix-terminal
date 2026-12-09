@@ -41,7 +41,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'TradeMetrix Terminal',
     description: 'Multi-broker algorithmic trading platform with AI-powered strategies, real-time market data, and automated execution.',
-    url: 'https://ai.trademetrix.tech',
+    url: 'https://ai.trademetrix.co',
     siteName: 'TradeMetrix',
     type: 'website',
   },
