@@ -250,6 +250,11 @@ export class ApiError extends Error {
   }
 }
 
+function isServerExplanation(message: string): boolean {
+  const m = (message || '').trim()
+  return m.length > 0 && m.length <= 240 && !/^Request failed:/.test(m) && !/<[a-z!]/i.test(m)
+}
+
 export function friendlyApiError(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.status === 401) return 'Session expired — please sign in again'
@@ -257,6 +262,9 @@ export function friendlyApiError(e: unknown): string {
     if (e.status === 404) return 'Not found — it may have been removed'
     if (e.status === 422) return e.message || 'Invalid input — please check the form'
     if (e.status === 429) return 'Too many requests — slowing down, please retry shortly'
+    // A 503 with a short server explanation (e.g. "connect Fyers for the SENSEX
+    // chain") tells the user what to do; a bare 5xx stays generic.
+    if (e.status === 503 && isServerExplanation(e.message)) return e.message
     if (e.status >= 500) return 'Server temporarily unavailable — please retry'
     return e.message || 'Something went wrong — please retry'
   }

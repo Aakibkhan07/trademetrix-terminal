@@ -1,7 +1,7 @@
 """Compiles user-created visual strategies into ExecutionPlan for the existing pipeline."""
 
 import logging
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from core.models import (
     Exchange, ExecutionPlan, InstrumentType, LegExpiry, LegOptionType,
@@ -13,6 +13,7 @@ from core.models import (
 logger = logging.getLogger(__name__)
 
 from core.constants import STRIKE_INTERVALS as CORE_STRIKE_INTERVALS, WEEKLY_EXPIRY_MAP as CORE_WEEKLY_EXPIRY
+from market import fyers_symbols
 from market.instruments import resolve_lot_size
 
 STRIKE_INTERVALS: dict[str, int] = dict(CORE_STRIKE_INTERVALS)
@@ -117,7 +118,6 @@ def resolve_strikes(legs: list[UserStrategyLeg], symbol: str, spot_price: float,
     If option_chain is None or empty, simulated values are returned with a warning.
     """
     interval = STRIKE_INTERVALS.get(symbol, 50)
-    lot_size = resolve_lot_size(symbol)
     result: dict[int, float] = {}
 
     ce_premia = {}
@@ -131,12 +131,16 @@ def resolve_strikes(legs: list[UserStrategyLeg], symbol: str, spot_price: float,
             strike = s.get("strike", 0)
             ce = s.get("CE", {}) or {}
             pe = s.get("PE", {}) or {}
-            ce_premia[strike] = ce.get("ltp", 0) or ce.get("premium", 0)
-            pe_premia[strike] = pe.get("ltp", 0) or pe.get("premium", 0)
-            ce_deltas[strike] = ce.get("delta", 0) or 0
-            pe_deltas[strike] = pe.get("delta", 0) or 0
-
-    is_simulated = False
+            # Only real prices count: a strike with no quote must not look like a
+            # strike that costs 0, or premium rules would pick it.
+            if (ce.get("ltp") or ce.get("premium") or 0) > 0:
+                ce_premia[strike] = ce.get("ltp") or ce.get("premium")
+            if (pe.get("ltp") or pe.get("premium") or 0) > 0:
+                pe_premia[strike] = pe.get("ltp") or pe.get("premium")
+            if ce.get("delta"):
+                ce_deltas[strike] = ce["delta"]
+            if pe.get("delta"):
+                pe_deltas[strike] = pe["delta"]
 
     for leg in legs:
         if leg.segment == LegSegment.futures:
@@ -155,9 +159,7 @@ def resolve_strikes(legs: list[UserStrategyLeg], symbol: str, spot_price: float,
             if premia:
                 result[leg.leg_order] = min(premia.keys(), key=lambda s: abs(premia[s] - val))
             else:
-                is_simulated = True
-                atm = _round_to_strike(spot_price, interval)
-                result[leg.leg_order] = atm + (1 if leg.option_type == LegOptionType.ce else -1) * interval
+                raise ValueError(_NO_PREMIUMS.format(leg=leg.leg_order, symbol=symbol))
 
         elif criteria == StrikeCriteria.premium_range:
             premia = ce_premia if leg.option_type == LegOptionType.ce else pe_premia
@@ -166,20 +168,25 @@ def resolve_strikes(legs: list[UserStrategyLeg], symbol: str, spot_price: float,
                 in_range = [s for s in sorted_strikes if premia[s] >= val]
                 result[leg.leg_order] = in_range[0] if in_range else sorted_strikes[-1]
             else:
-                is_simulated = True
-                atm = _round_to_strike(spot_price, interval)
-                result[leg.leg_order] = atm + (1 if leg.option_type == LegOptionType.ce else -1) * interval
+                raise ValueError(_NO_PREMIUMS.format(leg=leg.leg_order, symbol=symbol))
 
         elif criteria == StrikeCriteria.delta:
             deltas = ce_deltas if leg.option_type == LegOptionType.ce else pe_deltas
             if deltas:
                 result[leg.leg_order] = min(deltas.keys(), key=lambda s: abs(deltas[s] - val))
             else:
-                is_simulated = True
-                atm = _round_to_strike(spot_price, interval)
-                result[leg.leg_order] = atm + (2 if leg.option_type == LegOptionType.ce else -2) * interval
+                raise ValueError(_NO_PREMIUMS.format(leg=leg.leg_order, symbol=symbol))
 
     return result
+
+
+#: Premium and delta strike rules need real option prices. Picking a strike for them
+#: without prices used to fall back to a made-up offset from ATM, which placed a
+#: different contract from the one the user asked for.
+_NO_PREMIUMS = (
+    "Leg {leg}: premium/delta strike selection needs live option prices for {symbol}. "
+    "Connect Fyers and deploy during market hours, or use ATM offset."
+)
 
 
 def _round_to_strike(price: float, interval: int) -> int:
@@ -188,8 +195,63 @@ def _round_to_strike(price: float, interval: int) -> int:
 
 # ── Expiry Resolution ──
 
+def _listed_expiries(symbol: str, *, option: bool) -> list[date]:
+    """Unexpired expiries listed in the Dhan master for ``symbol``, nearest first.
+
+    Empty when the master is not loaded, so callers keep their calendar estimate.
+    """
+    try:
+        from market.dhan_instruments import dhan_instrument_provider
+        if not dhan_instrument_provider.is_loaded():
+            return []
+        raw = dhan_instrument_provider.expiries(symbol.upper(), option=option)
+    except Exception as exc:  # noqa: BLE001 - fall back to the calendar estimate
+        logger.warning("Listed-expiry lookup failed for %s: %s", symbol, exc)
+        return []
+    out: list[date] = []
+    for text in raw:
+        try:
+            out.append(date.fromisoformat(text[:10]))
+        except ValueError:
+            continue
+    return sorted(out)
+
+
+def _pick_listed_expiry(leg: UserStrategyLeg, symbol: str) -> date | None:
+    option = leg.segment != LegSegment.futures
+    listed = _listed_expiries(symbol, option=option)
+    if not listed:
+        return None
+    if not option:
+        return listed[0]  # futures are monthly only: the nearest one trades
+    if leg.expiry == LegExpiry.next_weekly:
+        return listed[1] if len(listed) > 1 else None
+    if leg.expiry == LegExpiry.monthly:
+        for i, d in enumerate(listed):
+            later_same_month = any(o.year == d.year and o.month == d.month for o in listed[i + 1:])
+            if not later_same_month:
+                return d
+        return None
+    return listed[0]
+
+
+def resolve_expiry_date(leg: UserStrategyLeg, symbol: str) -> date:
+    """The leg's real expiry: from the listed contracts when the master is loaded."""
+    listed = _pick_listed_expiry(leg, symbol)
+    if listed is not None:
+        return listed
+    return datetime.strptime(resolve_expiry(leg, symbol), "%d%b%Y").date()
+
+
 def resolve_expiry(leg: UserStrategyLeg, symbol: str) -> str:
-    """Resolves the expiry enum to an actual expiry date string (DDMMMYYYY)."""
+    """Resolves the expiry enum to an actual expiry date string (DDMMMYYYY).
+
+    Uses the listed contracts in the Dhan master when it is loaded. The calendar
+    estimate below is only a fallback for when no master is available.
+    """
+    listed = _pick_listed_expiry(leg, symbol)
+    if listed is not None:
+        return listed.strftime("%d%b%Y").upper()
     today = datetime.now(UTC).date()
     target_wday = WEEKDAY_EXPIRY.get(symbol, 1)  # default Thursday
 
@@ -261,11 +323,23 @@ def compile_user_strategy(
         strike_price = resolved_strikes.get(leg.leg_order, spot_price)
         qty = leg.lots * lot_size
         is_ce = leg.option_type == LegOptionType.ce
-        expiry_str = resolve_expiry(leg, symbol)
+        expiry_day = resolve_expiry_date(leg, symbol)
+        expiry_str = expiry_day.strftime("%d%b%Y").upper()
+        is_bse = fyers_symbols.exchange_for(symbol) == "BSE"
+
+        # The exchange (Fyers) symbol, so the paper fill engine and the live quote path
+        # can price the contract. The old "NIFTY16DEC2026..." form matched no feed.
+        if leg.segment == LegSegment.options:
+            order_symbol = fyers_symbols.option_symbol(
+                symbol, expiry_day, float(strike_price), "CE" if is_ce else "PE")
+        elif leg.segment == LegSegment.futures:
+            order_symbol = fyers_symbols.future_symbol(symbol, expiry_day)
+        else:
+            order_symbol = symbol
 
         order = NormalizedOrder(
-            symbol=f"{symbol}{expiry_str}{strike_price}{'CE' if is_ce else 'PE'}" if leg.segment == LegSegment.options else f"{symbol}{expiry_str}FUT" if leg.segment == LegSegment.futures else symbol,
-            exchange=Exchange.NFO if leg.segment == LegSegment.options else Exchange.NSE,
+            symbol=order_symbol,
+            exchange=Exchange.BSE if is_bse else Exchange.NFO,
             side=OrderSide.BUY if leg.position == LegPosition.buy else OrderSide.SELL,
             order_type=OrderType.MARKET,
             product=ProductType.INTRADAY,
