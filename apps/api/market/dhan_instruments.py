@@ -110,6 +110,20 @@ INGESTED_INSTRUMENTS = frozenset({
     INDEX_FUTURE, STOCK_FUTURE, CURRENCY_FUTURE,
 })
 
+def wanted_underlyings() -> frozenset[str]:
+    """Underlyings selected by ``DHAN_MASTER_UNDERLYINGS``; empty means keep all."""
+    raw = getattr(settings, "dhan_master_underlyings", "") or ""
+    return frozenset(u.strip().upper() for u in raw.split(",") if u.strip())
+
+
+def _row_is_wanted(family: str, underlying: str, wanted: frozenset[str]) -> bool:
+    """One predicate for both the streaming pre-filter and :meth:`parse`, so the two can
+    never disagree about which rows belong to the dataset."""
+    if family not in INGESTED_INSTRUMENTS:
+        return False
+    return not wanted or underlying.strip().upper() in wanted
+
+
 #: Freshness ceiling for live execution. Contract metadata that has not been refreshed
 #: within this window is treated as unavailable for live orders, so a silent ingestion
 #: failure cannot leave yesterday's expiries being traded as if they were current.
@@ -537,29 +551,67 @@ class DhanInstrumentProvider:
 
     @staticmethod
     def _http_fetch(url: str, timeout: float) -> str:
-        """Blocking fetch. The provider is called from async code via to_thread."""
+        """Blocking, streamed fetch. The provider is called from async code via to_thread.
+
+        The master is ~35 MB. Reading it with ``response.content`` and then
+        ``response.text`` held the bytes and a decoded copy at once, before parsing even
+        started -- on a 512 MB instance that, plus the parsed dataset, killed the
+        process at boot. Here the body is read line by line and only rows the dataset
+        will keep (derivatives, optionally only the configured underlyings) are
+        retained, so the returned text is a fraction of the file. :meth:`parse` applies
+        the same predicate again, so this is purely a memory optimisation.
+        """
         import httpx
 
-        response = httpx.get(url, timeout=timeout, follow_redirects=True)
-        if response.status_code != 200:
-            raise DhanMasterValidationError(
-                f"Dhan instrument master HTTP {response.status_code}"
-            )
-        # Size bounds belong here rather than in the shared validation: they exist to
-        # catch a broken HTTP response (truncated body, proxy error page), and an
-        # injected fetcher has no HTTP response to be broken. Keeping them at the
-        # transport layer means a legitimately small master is still parseable while the
-        # real download keeps its guard.
-        size = len(response.content)
+        wanted = wanted_underlyings()
+        kept: list[str] = []
+        size = 0
+        with httpx.stream("GET", url, timeout=timeout, follow_redirects=True) as response:
+            if response.status_code != 200:
+                raise DhanMasterValidationError(
+                    f"Dhan instrument master HTTP {response.status_code}"
+                )
+            family_idx = underlying_idx = -1
+            header_seen = False
+            for line in response.iter_lines():
+                # Size bounds belong here rather than in the shared validation: they
+                # exist to catch a broken HTTP response (truncated body, proxy error
+                # page), and an injected fetcher has no HTTP response to be broken.
+                size += len(line) + 1
+                if size > MAX_DOWNLOAD_BYTES:
+                    raise DhanMasterValidationError(
+                        f"Dhan instrument master implausibly large: over {size} bytes"
+                    )
+                if not header_seen:
+                    if not line.strip():
+                        continue
+                    header_seen = True
+                    kept.append(line)
+                    columns = next(csv.reader([line]))
+                    if "INSTRUMENT" in columns and "UNDERLYING_SYMBOL" in columns:
+                        family_idx = columns.index("INSTRUMENT")
+                        underlying_idx = columns.index("UNDERLYING_SYMBOL")
+                    continue
+                if family_idx < 0:
+                    # Not the CSV we expect (HTML error page, renamed columns): keep it
+                    # verbatim so _validate_download / parse reject it with a clear error.
+                    kept.append(line)
+                    continue
+                fields = next(csv.reader([line]), [])
+                if len(fields) <= max(family_idx, underlying_idx):
+                    continue
+                if _row_is_wanted(fields[family_idx].strip(), fields[underlying_idx], wanted):
+                    kept.append(line)
         if size < MIN_DOWNLOAD_BYTES:
             raise DhanMasterValidationError(
                 f"Dhan instrument master too small to be a master: {size} bytes"
             )
-        if size > MAX_DOWNLOAD_BYTES:
-            raise DhanMasterValidationError(
-                f"Dhan instrument master implausibly large: {size} bytes"
-            )
-        return response.text
+        logger.info(
+            "Dhan instrument master streamed: %d bytes read, %d rows kept%s",
+            size, max(0, len(kept) - 1),
+            f" (underlyings: {', '.join(sorted(wanted))})" if wanted else "",
+        )
+        return "\n".join(kept) + "\n"
 
     async def download(self) -> str:
         """Fetch the master with bounded retries. Raises on persistent failure."""
@@ -629,9 +681,10 @@ class DhanInstrumentProvider:
             rejected += 1
             reasons[reason] = reasons.get(reason, 0) + 1
 
+        wanted = wanted_underlyings()
         for row in reader:
             family = (row.get("INSTRUMENT") or "").strip()
-            if family not in INGESTED_INSTRUMENTS:
+            if not _row_is_wanted(family, row.get("UNDERLYING_SYMBOL") or "", wanted):
                 continue
 
             security_id = (row.get("SECURITY_ID") or "").strip()
@@ -1139,6 +1192,52 @@ class DhanInstrumentProvider:
             # behaviour on both backends rather than inventing a stricter rule here.
             for contract in dataset.contracts_for_security_id(text):
                 return contract.to_instrument()
+        return self._resolve_fyers_symbol(text, for_live=for_live)
+
+    def _resolve_fyers_symbol(self, symbol: str, *, for_live: bool) -> Instrument | None:
+        """Resolve an exchange (Fyers-form) derivative symbol through structured lookup.
+
+        Orders from the trade screens carry ``NSE:NIFTY26D1624000CE`` (weekly),
+        ``NSE:NIFTY26DEC24000CE`` (monthly) or ``NSE:NIFTY26DECFUT``. None of those is a
+        Dhan trading symbol, so every option and futures order was blocked as
+        "unable to resolve instrument metadata", paper ones included. The symbol is read
+        into underlying / expiry / strike / type by :mod:`market.fyers_symbols` and the
+        contract is then found by those values -- the same exact-match lookup as
+        :meth:`resolve_option`, never a substring guess.
+        """
+        import re as _re
+
+        from market.fyers_symbols import parse_option_symbol
+
+        parsed = parse_option_symbol(symbol)
+        if parsed is not None:
+            und = parsed["underlying"]
+            if parsed["monthly"]:
+                # The monthly form names only the month: take the last option expiry
+                # the master lists in that month for this underlying.
+                exp = parsed["expiry"]
+                month = f"{exp.year:04d}-{exp.month:02d}"
+                in_month = [e for e in self._expiries_for(und, option=True) if e.startswith(month)]
+                if not in_month:
+                    return None
+                expiry = in_month[-1]
+            else:
+                expiry = parsed["expiry"].isoformat()
+            return self.resolve_option(
+                und, expiry=expiry, strike=parsed["strike"],
+                option_type=parsed["option_type"], for_live=for_live,
+            )
+        m = _re.match(r"^(?:[A-Z]+:)?([A-Z&-]+?)(\d{2})(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)FUT$",
+                      symbol.upper())
+        if m:
+            und, yy, mon = m.groups()
+            month_num = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP",
+                         "OCT", "NOV", "DEC").index(mon) + 1
+            month = f"{2000 + int(yy):04d}-{month_num:02d}"
+            in_month = [e for e in self._expiries_for(und, option=False) if e.startswith(month)]
+            if not in_month:
+                return None
+            return self.resolve_future(und, expiry=in_month[-1], for_live=for_live)
         return None
 
 

@@ -50,19 +50,21 @@ def get_monthly_expiry(symbol: str, ref_date: date | None = None) -> date:
 
 
 def format_fyers_option_symbol(symbol: str, strike: float, option_type: str, expiry_date: date | None = None) -> str:
+    """Fyers option symbol. Weekly and monthly contracts have different forms; see
+    :mod:`market.fyers_symbols`. The old body wrote ``NSE:NIFTY16DEC24000CE`` for every
+    expiry, which Fyers does not recognise."""
+    from market.fyers_symbols import option_symbol
+
     if expiry_date is None:
         expiry_date = get_weekly_expiry(symbol)
-    dd = f"{expiry_date.day:02d}"
-    month_code = MONTH_CODES[expiry_date.month]
-    strike_int = int(strike)
-    exch = "BSE" if symbol.upper() == "SENSEX" else "NSE"
-    return f"{exch}:{symbol.upper()}{dd}{month_code}{strike_int}{option_type.upper()}"
+    return option_symbol(symbol, expiry_date, strike, option_type)
 
 
 def format_fyers_future_symbol(symbol: str, expiry_date: date | None = None) -> str:
+    """Fyers futures symbol ``NSE:NIFTY26DECFUT``. Futures are monthly, so without an
+    expiry the current month's contract is used (next month's once it has expired)."""
+    from market.fyers_symbols import future_symbol, normalize_order_symbol
+
     if expiry_date is None:
-        expiry_date = get_weekly_expiry(symbol)
-    yy = str(expiry_date.year)[-2:]
-    month_code = MONTH_CODES[expiry_date.month]
-    exch = "BSE" if symbol.upper() == "SENSEX" else "NSE"
-    return f"{exch}:{symbol.upper()}{yy}{month_code}FUT"
+        return normalize_order_symbol(symbol, instrument_type="FUT")
+    return future_symbol(symbol, expiry_date)

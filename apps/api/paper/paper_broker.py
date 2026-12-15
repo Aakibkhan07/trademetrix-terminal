@@ -52,26 +52,12 @@ class PaperBroker:
     async def _ensure_quote(self, symbol: str) -> None:
         try:
             from market.cache import market_cache
-            cached = market_cache.get_quote(symbol)
-            if cached and (cached.get("last_price") or cached.get("ltp")):
+            from market.live_quotes import live_ltps
+
+            prices = await live_ltps([symbol], user_id=self.user_id)
+            if prices.get(symbol, 0) > 0:
+                logger.info("Paper quote primed for %s: %.2f", symbol, prices[symbol])
                 return
-            from brokers.token_manager import TokenManager
-            from brokers.fyers_adapter import FyersAdapter
-            from core.models import Quote
-            tm = TokenManager(self.user_id, "fyers")
-            session = await tm.get_session()
-            adapter = FyersAdapter()
-            await adapter.authenticate({
-                "client_id": session.get("client_id", ""),
-                "access_token": session.get("access_token", ""),
-            })
-            quotes = await adapter.get_quotes([symbol])
-            if quotes:
-                q = quotes[0]
-                if getattr(q, "last_price", 0) > 0:
-                    market_cache.put_quote(symbol, q.model_dump(mode="json"))
-                    logger.info("Paper quote primed for %s: %.2f", symbol, q.last_price)
-                    return
         except Exception as e:
             logger.warning("Paper quote priming failed for %s: %s", symbol, e)
 
@@ -398,22 +384,76 @@ class PaperBroker:
         return await self.get_orders()
 
     async def get_positions(self) -> list:
-        import random
-        from market.status import market_status_service
-        is_open = market_status_service.is_market_open()
+        """Positions marked to the market's real last price.
+
+        This used to move each price by ``random.uniform(-1.5%, +1.5%)`` on every read
+        during market hours, so paper P&L was noise. Now the live feed prices it; a
+        symbol with no price keeps its last known value.
+        """
+        from market.live_quotes import live_ltps
+
+        symbols = [s for s, p in self._positions.items() if p.quantity != 0]
+        pending = [o["order"].symbol for o in self._orders.values()
+                   if o.get("status") == PaperOrderStatus.PENDING]
+        prices = await live_ltps(symbols + pending, user_id=self.user_id) if (symbols or pending) else {}
+        await self.process_pending_orders(prices)
         positions = []
         for symbol, pos in self._positions.items():
-            base = pos.last_price if pos.last_price and pos.last_price > 0 else pos.average_buy_price if pos.average_buy_price > 0 else pos.average_sell_price if pos.average_sell_price > 0 else 80.0
-            sl = pos.average_buy_price * 0.7 if pos.average_buy_price > 0 else 0
-            target = pos.average_buy_price + (pos.average_buy_price - sl) * 3.0 if pos.average_buy_price > 0 else 0
-            hit = (base <= sl and sl > 0) or (base >= target and target > 0)
-            if is_open and not hit and base and base > 0:
-                jitter = random.uniform(-0.015, 0.015)
-                pos.last_price = round(max(5.0, base * (1 + jitter)), 2)
-                pos.unrealised_pnl = pos.quantity * (pos.last_price - pos.average_buy_price) if pos.quantity > 0 else abs(pos.quantity) * (pos.average_sell_price - pos.last_price) if pos.quantity < 0 else 0.0
+            price = prices.get(symbol)
+            if price and price > 0 and pos.quantity != 0:
+                pos.last_price = round(float(price), 2)
+                if pos.quantity > 0:
+                    pos.unrealised_pnl = pos.quantity * (pos.last_price - pos.average_buy_price)
+                else:
+                    pos.unrealised_pnl = abs(pos.quantity) * (pos.average_sell_price - pos.last_price)
                 pos.m2m = pos.realised_pnl + pos.unrealised_pnl
             positions.append(self._to_position_model(pos))
         return positions
+
+    async def process_pending_orders(self, prices: dict[str, float] | None = None) -> int:
+        """Fill resting LIMIT / SL orders whose price the market has reached.
+
+        Without this a pending paper order stayed pending for ever: nothing re-checked
+        it after placement. Returns how many orders filled.
+        """
+        filled = 0
+        pending = [(oid, o) for oid, o in list(self._orders.items())
+                   if o.get("status") == PaperOrderStatus.PENDING]
+        if not pending:
+            return 0
+        if prices is None:
+            from market.live_quotes import live_ltps
+
+            prices = await live_ltps([o["order"].symbol for _, o in pending], user_id=self.user_id)
+        from market.cache import market_cache
+
+        for order_id, entry in pending:
+            order = entry["order"]
+            price = (prices or {}).get(order.symbol)
+            if not price or price <= 0:
+                continue
+            market_cache.put_quote(order.symbol, {"last_price": price, "ltp": price})
+            fill = await self._fill_engine._price_based_fill(order)
+            if fill.filled_quantity <= 0:
+                continue
+            is_partial = fill.filled_quantity < order.quantity
+            order.status = OrderStatus.PARTIALLY_FILLED if is_partial else OrderStatus.FILLED
+            order.filled_quantity = fill.filled_quantity
+            order.average_price = fill.filled_price
+            order.filled_at = datetime.now(UTC)
+            async with self._positions_lock:
+                self._update_position(order, fill)
+                self._update_account(order, fill)
+                entry["status"] = PaperOrderStatus.FILLED
+                entry.setdefault("fills", []).append(fill)
+                self._persist_order(order, fill)
+            paper_metrics.record_fill()
+            self._publish_event(
+                "PaperOrderPartiallyFilled" if is_partial else "PaperOrderFilled",
+                order, order_id, fill,
+            )
+            filled += 1
+        return filled
 
     async def get_holdings(self) -> list:
         return []

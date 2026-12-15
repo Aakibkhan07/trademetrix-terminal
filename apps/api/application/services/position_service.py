@@ -78,34 +78,34 @@ class PositionService:
             return []
 
     # ── v1_paper: GET /api/v1/paper/positions ────────────────────────────
-    def get_paper_positions(self, user_id: str) -> dict:
+    async def get_paper_positions(self, user_id: str) -> dict:
+        """Open paper positions marked to the real last price.
+
+        Previously each read nudged the price by ``random.uniform(-1.5%, +1.5%)``
+        during market hours, so the P&L shown for a paper test was random. Prices now
+        come from the live feed (:func:`market.live_quotes.live_ltps`); a symbol with
+        no price keeps its last known value and is flagged ``price_live: False``.
+        """
         from execution_engine import position_manager
-        from market.status import market_status_service
-        import random
-        is_open = market_status_service.is_market_open()
-        positions = position_manager.get_positions(user_id, broker="paper")
-        positions = [p for p in positions if p.is_open]
+        from market.live_quotes import live_ltps
+
+        open_positions = [p for p in position_manager.get_positions(user_id, broker="paper") if p.is_open]
+        prices: dict[str, float] = {}
+        if open_positions:
+            try:
+                prices = await live_ltps([p.symbol for p in open_positions], user_id=user_id)
+            except Exception:  # noqa: BLE001 - show the book even when the feed is down
+                prices = {}
+            if prices:
+                position_manager.mark_to_market(user_id, "paper", prices)
+                open_positions = [p for p in position_manager.get_positions(user_id, broker="paper") if p.is_open]
         out = []
-        for p in positions:
+        for p in open_positions:
             d = p.model_dump(mode="json")
-            base = d.get("last_price") or d.get("average_price") or d.get("average_buy_price") or 80.0
-            last = float(base) if base else 80.0
-            qty = d.get("quantity", 0) or d.get("open_quantity", 0)
-            avg = float(d.get("average_buy_price") or d.get("average_price") or 0)
-            sl = avg * 0.7 if avg else 0
-            rr = 3.0
-            target = avg + (avg - sl) * rr if avg and sl else avg * 1.5 if avg else 0
-            hit_sl_or_target = (last <= sl and sl > 0) or (last >= target and target > 0) if avg else False
-            if is_open and not hit_sl_or_target and base and base > 0:
-                jitter = random.uniform(-0.015, 0.015)
-                last = round(max(5.0, float(base) * (1 + jitter)), 2)
-                d["last_price"] = last
-                if qty and avg:
-                    d["unrealised_pnl"] = round(qty * (last - avg), 2)
-                    d["m2m"] = round(d.get("realised_pnl", 0) + d["unrealised_pnl"], 2)
-            else:
-                d["last_price"] = round(last, 2)
-            if "SENSEX" in (d.get("symbol") or "").upper():
+            d["last_price"] = round(float(d.get("last_price") or 0.0), 2)
+            d["price_live"] = p.symbol in prices
+            sym = (d.get("symbol") or "").upper()
+            if sym.startswith("BSE:") or "SENSEX" in sym or "BANKEX" in sym:
                 d["exchange"] = "BSE"
             out.append(d)
         return {"positions": out, "count": len(out)}

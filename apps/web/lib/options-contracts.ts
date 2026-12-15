@@ -49,8 +49,10 @@ export const INDEXES: IndexMeta[] = [
     spotSymbol: 'BSE:SENSEX-INDEX',
     fallbackLot: 20,
     strikeInterval: 100,
-    chainAvailable: false,
-    chainUnavailableReason: 'SENSEX is a BSE index. NSE does not publish its option chain, and BSE blocks this server, so no live chain is available.',
+    // The SENSEX chain comes from Fyers (BSE:SENSEX-INDEX). NSE does not publish it
+    // and BSE blocks this server, so without a connected Fyers account the chain call
+    // answers 503 and the page shows that reason.
+    chainAvailable: true,
   },
 ]
 

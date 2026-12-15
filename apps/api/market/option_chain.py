@@ -112,7 +112,7 @@ class OptionChainEngine:
             market_cache.put_option_chain(cache_key, data)
             return data
 
-        data = await self._fetch_fyers_option_chain(symbol.upper())
+        data = await self._fetch_fyers_option_chain(symbol.upper(), expiry)
         if data:
             data["is_simulated"] = False
             market_cache.put_option_chain(cache_key, data)
@@ -281,7 +281,7 @@ class OptionChainEngine:
             return None
         return list(raw_expiries)[:5] or None
 
-    async def _fetch_fyers_option_chain(self, symbol: str) -> dict | None:
+    async def _fetch_fyers_option_chain(self, symbol: str, expiry: str = "") -> dict | None:
         fyers_map = {"NIFTY": "NSE:NIFTY50-INDEX", "BANKNIFTY": "NSE:NIFTYBANK-INDEX", "FINNIFTY": "NSE:FINNIFTY-INDEX", "MIDCPNIFTY": "NSE:MIDCPNIFTY-INDEX", "SENSEX": "BSE:SENSEX-INDEX"}
         fyers_symbol = fyers_map.get(symbol.upper(), f"NSE:{symbol.upper()}")
         try:
@@ -318,6 +318,27 @@ class OptionChainEngine:
             if data.get("s") != "ok" and data.get("code") != 200:
                 return None
             chain = data.get("data", {})
+            if expiry:
+                # Without a timestamp Fyers returns the nearest expiry. Asking for a later
+                # expiry used to return the nearest one's prices under the later label.
+                wanted = expiry.strip().upper()
+                for e in chain.get("expiryData", []) or []:
+                    if not isinstance(e, dict):
+                        continue
+                    try:
+                        label = datetime.datetime.strptime(e.get("date", ""), "%d-%m-%Y").strftime("%d%b").upper()
+                    except Exception:
+                        continue
+                    if label == wanted and e.get("expiry") and chain.get("expiryData", [{}])[0] is not e:
+                        resp = await tr.request(
+                            "GET", "/data/options-chain-v3",
+                            params={**params, "timestamp": str(e["expiry"])},
+                            cache_ttl=10.0, caller="option_chain",
+                        )
+                        later = resp.json()
+                        if later.get("s") == "ok" or later.get("code") == 200:
+                            chain = later.get("data", {}) or chain
+                        break
             raw_options = chain.get("optionsChain", [])
             raw_expiry_data = chain.get("expiryData", [])
 
@@ -348,6 +369,7 @@ class OptionChainEngine:
                 option_chain.append({
                     "strike": strike,
                     "call": {
+                        "symbol": ce.get("symbol", ""),
                         "ltp": ce.get("ltp", 0),
                         "change": ce.get("ltpch", 0),
                         "change_pct": ce.get("ltpchp", 0),
@@ -358,6 +380,7 @@ class OptionChainEngine:
                         "iv": ce.get("iv", 0),
                     },
                     "put": {
+                        "symbol": pe.get("symbol", ""),
                         "ltp": pe.get("ltp", 0),
                         "change": pe.get("ltpch", 0),
                         "change_pct": pe.get("ltpchp", 0),

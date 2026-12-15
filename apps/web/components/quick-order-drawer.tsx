@@ -122,7 +122,9 @@ export default function QuickOrderDrawer() {
         exchange: parsed?.exchange || 'NSE',
         order_type: orderType,
         product,
-        instrument_type: parsed ? 'OPT' : 'EQ',
+        // Weekly option symbols (NSE:NIFTY26D1624000CE) and futures (NSE:NIFTY26DECFUT)
+        // used to go out as EQ, which skipped the lot-size check and mislabelled them.
+        instrument_type: parsed || /\d(CE|PE)$/i.test(symbol) ? 'OPT' : /\dFUT$/i.test(symbol) ? 'FUT' : 'EQ',
         strike_price: parsed?.strike,
         expiry_date: parsed?.expiry,
         option_type: parsed?.optionType,

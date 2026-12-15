@@ -30,6 +30,31 @@ def _validate_window(days: int, interval: str) -> None:
         )
 
 
+def _raise_if_failed(result) -> None:
+    """Turn a FAILED engine run into a 400 the page can show.
+
+    `backtest_manager.run` catches its own errors and returns a result with
+    status FAILED. The routes used to return that as HTTP 200, so the page drew
+    an empty report ("0 trades") with no error -- e.g. NIFTY 15m 365d with no
+    broker connected, where the data source had no candles to give.
+    """
+    status_value = getattr(getattr(result, "status", None), "value", "")
+    if status_value != "FAILED":
+        return
+    error = (getattr(result, "error", "") or "").strip()
+    if "No candle data" in error:
+        cfg = getattr(result, "config", None)
+        symbol = getattr(cfg, "symbol", "") or "this symbol"
+        interval = getattr(cfg, "interval", "") or ""
+        days = getattr(cfg, "days", 0) or 0
+        error = (
+            f"No market data found for {symbol} {interval} over {days} days. "
+            "Without a connected broker, intraday candles only cover roughly the last "
+            "60 days: connect Fyers, shorten the window, or use the 1d interval."
+        )
+    raise HTTPException(status_code=400, detail=error or "Backtest failed")
+
+
 class BacktestRequest(BaseModel):
     strategy_type: str
     symbol: str = "NIFTY"
@@ -74,6 +99,9 @@ async def run_backtest_legacy(
         config = BacktestConfig(
             strategy_type=req.strategy_type,
             strategy_params=req.config,
+            # Without the owner the run is persisted with user_id='' and never shows in
+            # this user's history, and /{run_id}, /export and /trades all 404 for it.
+            user_id=current_user.id,
             symbol=req.symbol,
             exchange=req.exchange,
             interval=req.interval,
@@ -92,7 +120,10 @@ async def run_backtest_legacy(
         )
 
         result = await backtest_manager.run(config)
+        _raise_if_failed(result)
         return _result_payload(result)
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception:
@@ -130,6 +161,7 @@ async def run_backtest_v2(
         config = BacktestConfig(
             strategy_type=req.strategy_type,
             strategy_params=req.strategy_params,
+            user_id=current_user.id,
             symbol=req.symbol,
             exchange=req.exchange,
             interval=req.interval,
@@ -143,6 +175,7 @@ async def run_backtest_v2(
         )
 
         result = await backtest_manager.run(config)
+        _raise_if_failed(result)
 
         return {
             "run_id": result.run_id,
@@ -189,6 +222,8 @@ async def run_backtest_v2(
             "duration_seconds": result.duration_seconds,
             "error": result.error,
         }
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception:
@@ -549,6 +584,7 @@ async def run_backtest_v3(
             risk=req.risk,
         )
         result = await backtest_manager.run(config)
+        _raise_if_failed(result)
         return _result_payload(result)
     except HTTPException:
         raise

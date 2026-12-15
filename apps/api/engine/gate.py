@@ -5,6 +5,7 @@ import re
 import time
 from datetime import UTC, datetime, date
 
+from core.config import settings
 from core.constants import STRIKE_INTERVALS
 from core.db import async_supabase, get_supabase
 from core.models import NormalizedOrder, OptionType, OrderResult, OrderStatus
@@ -16,11 +17,6 @@ from risk.riskguard import RiskGuard
 
 logger = logging.getLogger(__name__)
 
-_OPTION_SYMBOL_RE = re.compile(r"^(.*?)(\d{2})([A-Z]{3})(\d{2})(\d+)(CE|PE)$")
-_MONTH_NUM = {
-    "JAN": 1, "FEB": 2, "MAR": 3, "APR": 4, "MAY": 5, "JUN": 6,
-    "JUL": 7, "AUG": 8, "SEP": 9, "OCT": 10, "NOV": 11, "DEC": 12,
-}
 
 _order_locks: dict[str, asyncio.Lock] = {}
 _order_lock_lock = asyncio.Lock()
@@ -224,16 +220,19 @@ async def scaled_qty(
 
 
 def _parse_option_symbol(symbol: str) -> tuple[str, date, float, str] | None:
-    """Parse 'NSE:NIFTY26AUG25000CE' → (underlying, expiry, strike, option_type)."""
-    m = _OPTION_SYMBOL_RE.match(symbol)
-    if not m:
+    """Parse a Fyers option symbol -> (underlying, expiry, strike, option_type).
+
+    Weekly ``NSE:NIFTY26D1624000CE`` and monthly ``NSE:NIFTY26DEC24000CE``. The old
+    regex read the UI's ``NIFTY16DEC24000CE`` as 16 Dec 2024 with strike 000, so the
+    snap below rewrote live and paper orders onto an expired contract.
+    """
+    from market.fyers_symbols import parse_option_symbol
+
+    parsed = parse_option_symbol(symbol)
+    if not parsed:
         return None
-    underlying, dd, mon, yy, strike, opt_type = m.groups()
-    try:
-        expiry = date(int("20" + yy), _MONTH_NUM[mon], int(dd))
-        return underlying, expiry, float(strike), opt_type
-    except Exception:
-        return None
+    exch = parsed["exchange"]
+    return f"{exch}:{parsed['underlying']}", parsed["expiry"], parsed["strike"], parsed["option_type"]
 
 
 async def _snap_to_itm_strike(user_id: str, order: NormalizedOrder) -> bool:
@@ -255,13 +254,17 @@ async def _snap_to_itm_strike(user_id: str, order: NormalizedOrder) -> bool:
     spot: float | None = None
     try:
         from market.cache import market_cache
-        sym_upper = order.symbol.upper()
-        is_nifty = "NIFTY" in sym_upper
-        is_sensex = "SENSEX" in sym_upper
-        if not (is_nifty or is_sensex):
+        from market.fyers_symbols import INDEX_SPOT
+
+        # The spot of *this* index. Substring checks used to send BANKNIFTY and FINNIFTY
+        # to the NIFTY 50 spot, and SENSEX probed NIFTY 50 first, so a SENSEX order was
+        # snapped to a ~24,000 strike that does not exist.
+        index_spot = INDEX_SPOT.get(underlying.split(":")[-1].upper())
+        if not index_spot:
             return False
+        is_sensex = index_spot.startswith("BSE:")
         # Try market cache first (live ticks / previous quote poll)
-        for probe in ([f"NSE:NIFTY50-INDEX", f"BSE:SENSEX-INDEX"] if is_sensex else [f"NSE:NIFTY50-INDEX"]):
+        for probe in [index_spot]:
             q = market_cache.get_quote(probe)
             if q:
                 lp = q.get("last_price") if isinstance(q, dict) else getattr(q, "last_price", 0)
@@ -271,7 +274,7 @@ async def _snap_to_itm_strike(user_id: str, order: NormalizedOrder) -> bool:
         if spot is None:
             from brokers.token_manager import TokenManager
             from brokers.fyers_adapter import FyersAdapter
-            from core.constants import MONTH_CODES
+            from core.constants import format_fyers_future_symbol
             session = await TokenManager(user_id, "fyers").get_session()
             if session:
                 adapter = FyersAdapter()
@@ -279,7 +282,7 @@ async def _snap_to_itm_strike(user_id: str, order: NormalizedOrder) -> bool:
                     "client_id": session.get("client_id", ""),
                     "access_token": session.get("access_token", ""),
                 })
-                fut_sym = f"NSE:{underlying.split(':')[-1]}{str(expiry.year)[-2:]}{MONTH_CODES[expiry.month]}FUT"
+                fut_sym = format_fyers_future_symbol(underlying.split(':')[-1], expiry)
                 try:
                     quotes = await adapter.get_quotes([fut_sym])
                     if quotes and getattr(quotes[0], "last_price", 0) > 0:
@@ -288,7 +291,7 @@ async def _snap_to_itm_strike(user_id: str, order: NormalizedOrder) -> bool:
                     pass
                 if spot is None:
                     # fallback to index quote via broker
-                    idx_sym = "BSE:SENSEX-INDEX" if is_sensex else "NSE:NIFTY50-INDEX"
+                    idx_sym = index_spot
                     try:
                         quotes = await adapter.get_quotes([idx_sym])
                         if quotes and getattr(quotes[0], "last_price", 0) > 0:
@@ -296,8 +299,10 @@ async def _snap_to_itm_strike(user_id: str, order: NormalizedOrder) -> bool:
                     except Exception:
                         pass
         if spot is None or spot <= 0:
-            spot = 81000.0 if is_sensex else 24500.0
-            logger.warning("ITM snap using fallback spot %.2f for %s", spot, order.symbol)
+            # No real spot: leave the strike the trader chose. This used to snap against a
+            # constant 24500 / 81000, i.e. pick a strike from a price that never existed.
+            logger.warning("ITM snap skipped for %s: no live spot price", order.symbol)
+            return False
     except Exception as e:
         logger.warning("ITM snap skipped for %s: %s", order.symbol, e)
         return False
@@ -310,10 +315,13 @@ async def _snap_to_itm_strike(user_id: str, order: NormalizedOrder) -> bool:
     if itm_strike <= 0 or int(itm_strike) == int(cur_strike):
         return False
 
-    from core.constants import format_fyers_option_symbol
+    from market.fyers_symbols import option_symbol, parse_option_symbol
 
     raw_underlying = underlying.split(":")[-1]
-    new_symbol = format_fyers_option_symbol(raw_underlying, itm_strike, opt_type, expiry)
+    # Keep the contract's own form: a monthly stays monthly even when its expiry date
+    # was only estimated from the symbol.
+    was_monthly = bool((parse_option_symbol(order.symbol) or {}).get("monthly"))
+    new_symbol = option_symbol(raw_underlying, expiry, itm_strike, opt_type, monthly=was_monthly or None)
     if "BSE" in underlying.upper() or raw_underlying.upper() == "SENSEX":
         new_symbol = new_symbol.replace("NSE:", "BSE:")
         order.exchange = order.exchange if str(order.exchange).upper() == "BSE" else order.exchange
@@ -440,7 +448,7 @@ async def execute_order(
             order.broker = broker
             order.is_paper = order.is_paper or broker == "paper"
 
-            if order.option_type:
+            if order.option_type and getattr(settings, "itm_strike_snap", False):
                 await _snap_to_itm_strike(user_id, order)
 
             lot_reason = _validate_quantity_for_instrument(order, order.broker)
