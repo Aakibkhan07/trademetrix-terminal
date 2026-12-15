@@ -74,7 +74,7 @@ class TestPaperConsumer:
         await pub("PaperOrderFilled", "p-sell", "SELL", 8, 110.0, 8)
         await asyncio.sleep(0.2)
 
-        body = position_service.get_paper_positions(user)
+        body = await position_service.get_paper_positions(user)
 
         assert set(body.keys()) == {"positions", "count"}
         assert body["count"] == len(body["positions"]) == 0  # flat net -> no open positions
@@ -85,8 +85,9 @@ class TestPaperConsumer:
         assert len(raw) == 1
         assert body["count"] == len([p for p in raw if p.is_open])
 
-    def test_paper_positions_envelope_is_route_shaped(self) -> None:
-        assert position_service.get_paper_positions("w2-nobody") == {"positions": [], "count": 0}
+    @pytest.mark.asyncio
+    async def test_paper_positions_envelope_is_route_shaped(self) -> None:
+        assert await position_service.get_paper_positions("w2-nobody") == {"positions": [], "count": 0}
 
 
 # ── Engine consumer ───────────────────────────────────────────────────────

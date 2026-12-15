@@ -42,7 +42,7 @@ class _StubEngine:
     async def _fetch_nse_option_chain(self, symbol):
         return None
 
-    async def _fetch_fyers_option_chain(self, symbol):
+    async def _fetch_fyers_option_chain(self, symbol, expiry=""):
         return None
 
     def _fetch_nse_option_chain_sync(self, symbol):  # pragma: no cover - not used

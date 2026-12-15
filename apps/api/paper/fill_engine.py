@@ -13,7 +13,16 @@ class FillEngine:
         self._config = config
 
     async def simulate_fill(self, order: NormalizedOrder, user_id: str) -> PaperFill:
+        self._user_id = user_id
         fill_type = self._config.fill_type
+        # A limit or stop order only fills when the market reaches its price. The
+        # INSTANT / NEXT_TICK modes used to fill every order at the last price, so a
+        # BUY LIMIT 100 with the option at 120 "filled" at 120.
+        order_type = getattr(order.order_type, "value", str(order.order_type))
+        if order_type in ("LIMIT", "SL", "SLM"):
+            if self._quote_last_price(market_cache.get_quote(order.symbol)) <= 0:
+                await self._get_fill_price(order)  # primes the cache from the live feed
+            return await self._price_based_fill(order)
         if fill_type == FillType.INSTANT:
             return await self._instant_fill(order)
         elif fill_type == FillType.NEXT_TICK:
@@ -45,6 +54,9 @@ class FillEngine:
         quote = market_cache.get_quote(order.symbol)
         last_price = self._quote_last_price(quote)
         if last_price <= 0:
+            if order.order_type.value in ("LIMIT", "SL", "SLM"):
+                # No market price: the order rests until there is one.
+                return self._build_fill(order, 0, 0.0, PaperOrderStatus.PENDING)
             return await self._instant_fill(order)
 
         if order.order_type.value == "LIMIT":
@@ -80,25 +92,14 @@ class FillEngine:
 
     async def _get_fill_price(self, order: NormalizedOrder) -> float:
         try:
-            from brokers.token_manager import TokenManager
-            from brokers.fyers_adapter import FyersAdapter
-            uid = getattr(order, "user_id", None) or ""
-            if uid:
-                tm = TokenManager(uid, "fyers")
-                session = await tm.get_session()
-                if session and session.get("access_token"):
-                    adapter = FyersAdapter()
-                    await adapter.authenticate({"client_id": session.get("client_id", ""), "access_token": session.get("access_token", "")})
-                    try:
-                        quotes = await adapter.get_quotes([order.symbol])
-                        if quotes and getattr(quotes[0], "last_price", 0) > 0:
-                            logger.info("Fyers live price for %s: %.2f", order.symbol, quotes[0].last_price)
-                            market_cache.put_quote(order.symbol, {"last_price": quotes[0].last_price, "ltp": quotes[0].last_price})
-                            return float(quotes[0].last_price)
-                    except Exception:
-                        pass
-        except Exception:
-            pass
+            from market.live_quotes import live_ltps
+
+            uid = getattr(order, "user_id", None) or getattr(self, "_user_id", "") or ""
+            prices = await live_ltps([order.symbol], user_id=uid)
+            if prices.get(order.symbol, 0) > 0:
+                return float(prices[order.symbol])
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Live price for paper fill %s failed: %s", order.symbol, exc)
         quote = market_cache.get_quote(order.symbol)
         if self._quote_last_price(quote) > 0:
             return self._quote_last_price(quote)

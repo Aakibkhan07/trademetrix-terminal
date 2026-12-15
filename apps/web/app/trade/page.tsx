@@ -232,7 +232,7 @@ export default function TradePage() {
         side,
         quantity: contract.quantity,
         price: form.orderType === 'LIMIT' ? form.limitPrice : 0,
-        exchange: 'NFO',
+        exchange: index === 'SENSEX' ? 'BSE' : 'NFO',
         order_type: form.orderType,
         product: mode === 'live' ? 'NRML' : 'INTRADAY',
         instrument_type: 'OPT',

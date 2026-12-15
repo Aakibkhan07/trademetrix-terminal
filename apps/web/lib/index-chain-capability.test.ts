@@ -104,49 +104,37 @@ test('an unavailable index explains why', () => {
   }
 })
 
-test('SENSEX is excluded, since NSE does not serve it and BSE blocks this host', () => {
-  assert.equal(indexMeta('SENSEX').chainAvailable, false)
-  assert.ok(!chainCapableIndexes().map(i => i.key).includes('SENSEX'))
+test('SENSEX is chain-capable: its chain comes from Fyers', () => {
+  // 2026-12-15: the backend fetches BSE:SENSEX-INDEX from Fyers' option chain when NSE
+  // has nothing (NSE never serves SENSEX). Hiding the tab hid a chain that works.
+  assert.equal(indexMeta('SENSEX').chainAvailable, true)
+  assert.ok(chainCapableIndexes().map(i => i.key).includes('SENSEX'))
 })
 
-test('the four NSE indices stay chain-capable', () => {
+test('all five indices are chain-capable', () => {
   assert.deepEqual(chainCapableIndexes().map(i => i.key).sort(),
-    ['BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'NIFTY'])
+    ['BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'NIFTY', 'SENSEX'])
 })
 
-test('the declared list agrees with the backend NSE_INDICES set', () => {
+test('the declared list agrees with the backend SUPPORTED_INDICES set', () => {
   // An index marked available here but absent there renders a tab that 503s; one
   // marked unavailable here but present there hides a chain that works.
   const backend = readFileSync(join(REPO, 'apps', 'api', 'market', 'option_chain.py'), 'utf8')
-  const m = backend.match(/^NSE_INDICES = \{([^}]+)\}/m)
-  assert.ok(m, 'could not find NSE_INDICES in market/option_chain.py')
+  const m = backend.match(/^SUPPORTED_INDICES = \{([^}]+)\}/m)
+  assert.ok(m, 'could not find SUPPORTED_INDICES in market/option_chain.py')
   const backendKeys = [...m![1].matchAll(/"([A-Z]+)"/g)].map(x => x[1]).sort()
   assert.deepEqual(chainCapableIndexes().map(i => i.key).sort(), backendKeys)
 })
 
 // ── rendered behaviour, not source text ──────────────────────────────────
 
-test('selecting SENSEX shows the reason in the UI', () => {
-  const html = renderStrip('SENSEX')
-  assert.ok(html.includes('data-testid="chain-unavailable-reason"'),
-    'the reason must be rendered, not only present in the data')
-  assert.ok(html.includes('BSE index'),
-    `reason must reach the user; got: ${html.slice(0, 400)}`)
-  assert.ok(html.includes('NSE does not publish'))
-})
-
-test('the SENSEX control carries a descriptive title', () => {
-  const html = renderStrip('SENSEX')
-  const before = /title="([^"]*)"[^>]*data-kb="index-SENSEX"/.exec(html)
-  const after = /data-kb="index-SENSEX"[^>]*title="([^"]*)"/.exec(html)
-  const title = before || after
-  assert.ok(title, 'SENSEX chip needs a title')
-  assert.ok(title![1].includes('BSE'), `title should explain: ${title![1]}`)
-})
-
 test('the DOM marks which indices can load a chain', () => {
-  assert.ok(renderStrip('SENSEX').includes('data-chain-available="false"'))
+  assert.ok(renderStrip('SENSEX').includes('data-chain-available="true"'))
   assert.ok(renderStrip('NIFTY').includes('data-chain-available="true"'))
+})
+
+test('SENSEX shows no unavailability banner', () => {
+  assert.ok(!renderStrip('SENSEX').includes('data-testid="chain-unavailable-reason"'))
 })
 
 test('a working index shows no unavailability banner', () => {

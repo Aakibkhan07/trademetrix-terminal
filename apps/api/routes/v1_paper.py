@@ -73,7 +73,7 @@ async def paper_account(current_user: UserProfile = Depends(get_current_user)):
 async def paper_positions(current_user: UserProfile = Depends(get_current_user)):
     from application.services.position_service import position_service
 
-    return position_service.get_paper_positions(current_user.id)
+    return await position_service.get_paper_positions(current_user.id)
 
 
 @router.get("/trades")

@@ -424,7 +424,13 @@ async def get_option_chain(
     # generator that used to be called here produced a formula-built chain whose only
     # label was `mock: True`, which the frontend does not read, so fabricated premiums
     # reached the UI as though they were real. The 503 is the honest answer.
-    raise HTTPException(status_code=503, detail=f"Option chain unavailable for {symbol}")
+    raise HTTPException(
+        status_code=503,
+        detail=(
+            f"Option chain unavailable for {symbol}. Live chains come from Fyers: "
+            "connect Fyers on the Brokers page (market data works without a static IP)."
+        ),
+    )
 
 
 @router.get("/status")

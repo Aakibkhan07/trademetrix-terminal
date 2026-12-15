@@ -119,9 +119,28 @@ class EngineService:
             if active_run and active_run.get("mode", "").upper() == "PAPER":
                 is_paper = True
 
+        from market.fyers_symbols import exchange_for, normalize_order_symbol, underlying_of
+
+        # Turn what the trade screens send (e.g. symbol NIFTY16DEC24000CE with strike,
+        # expiry "16DEC" and CE as separate fields) into the exchange symbol, so a paper
+        # fill, its position and every later quote all use one real, priceable contract.
+        instrument_type = str(req.get("instrument_type", "EQ") or "EQ").upper()
+        symbol = normalize_order_symbol(
+            req["symbol"],
+            instrument_type=instrument_type,
+            strike=req.get("strike_price"),
+            expiry=req.get("expiry_date"),
+            option_type=req.get("option_type"),
+            exchange=str(req.get("exchange", "NSE") or "NSE"),
+        )
+        exchange = req.get("exchange", "NSE") or "NSE"
+        if instrument_type in ("OPT", "FUT") and ":" in symbol:
+            # NFO for NSE derivatives; BSE derivatives (SENSEX, BANKEX) are BSE.
+            exchange = "BSE" if exchange_for(underlying_of(symbol)) == "BSE" else "NFO"
+
         order = NormalizedOrder(
-            symbol=req["symbol"],
-            exchange=Exchange(req.get("exchange", "NSE")),
+            symbol=symbol,
+            exchange=Exchange(exchange),
             side=OrderSide(req["side"]),
             order_type=OrderType(req.get("order_type", "MARKET")),
             product=ProductType(req.get("product", "INTRADAY")),
@@ -129,7 +148,7 @@ class EngineService:
             price=req.get("price", 0.0),
             trigger_price=req.get("trigger_price"),
             strategy_id=req.get("strategy_id"),
-            instrument_type=InstrumentType(req.get("instrument_type", "EQ")),
+            instrument_type=InstrumentType(instrument_type),
             strike_price=req.get("strike_price"),
             expiry_date=req.get("expiry_date"),
             option_type=OptionType(req["option_type"]) if req.get("option_type") else None,

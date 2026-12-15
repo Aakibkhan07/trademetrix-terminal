@@ -1192,6 +1192,52 @@ class DhanInstrumentProvider:
             # behaviour on both backends rather than inventing a stricter rule here.
             for contract in dataset.contracts_for_security_id(text):
                 return contract.to_instrument()
+        return self._resolve_fyers_symbol(text, for_live=for_live)
+
+    def _resolve_fyers_symbol(self, symbol: str, *, for_live: bool) -> Instrument | None:
+        """Resolve an exchange (Fyers-form) derivative symbol through structured lookup.
+
+        Orders from the trade screens carry ``NSE:NIFTY26D1624000CE`` (weekly),
+        ``NSE:NIFTY26DEC24000CE`` (monthly) or ``NSE:NIFTY26DECFUT``. None of those is a
+        Dhan trading symbol, so every option and futures order was blocked as
+        "unable to resolve instrument metadata", paper ones included. The symbol is read
+        into underlying / expiry / strike / type by :mod:`market.fyers_symbols` and the
+        contract is then found by those values -- the same exact-match lookup as
+        :meth:`resolve_option`, never a substring guess.
+        """
+        import re as _re
+
+        from market.fyers_symbols import parse_option_symbol
+
+        parsed = parse_option_symbol(symbol)
+        if parsed is not None:
+            und = parsed["underlying"]
+            if parsed["monthly"]:
+                # The monthly form names only the month: take the last option expiry
+                # the master lists in that month for this underlying.
+                exp = parsed["expiry"]
+                month = f"{exp.year:04d}-{exp.month:02d}"
+                in_month = [e for e in self._expiries_for(und, option=True) if e.startswith(month)]
+                if not in_month:
+                    return None
+                expiry = in_month[-1]
+            else:
+                expiry = parsed["expiry"].isoformat()
+            return self.resolve_option(
+                und, expiry=expiry, strike=parsed["strike"],
+                option_type=parsed["option_type"], for_live=for_live,
+            )
+        m = _re.match(r"^(?:[A-Z]+:)?([A-Z&-]+?)(\d{2})(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)FUT$",
+                      symbol.upper())
+        if m:
+            und, yy, mon = m.groups()
+            month_num = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP",
+                         "OCT", "NOV", "DEC").index(mon) + 1
+            month = f"{2000 + int(yy):04d}-{month_num:02d}"
+            in_month = [e for e in self._expiries_for(und, option=False) if e.startswith(month)]
+            if not in_month:
+                return None
+            return self.resolve_future(und, expiry=in_month[-1], for_live=for_live)
         return None
 
 

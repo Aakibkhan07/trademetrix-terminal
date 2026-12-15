@@ -62,13 +62,12 @@ class InstrumentService:
     def option_symbol(self, index: str, expiry: str, strike: float, option_type: str) -> str:
         index = index.upper()
         opt = option_type.upper()
-        try:
-            dt = datetime.strptime(expiry, "%d%b%Y")
-            yy = str(dt.year)[-2:]
-            month_code = MONTH_CODES[dt.month]
-            return f"NSE:{index}{yy}{month_code}{int(strike)}{opt}"
-        except Exception:
+        from market.fyers_symbols import option_symbol, parse_expiry
+
+        dt = parse_expiry(expiry)
+        if dt is None:
             return f"{index}{expiry}{int(strike)}{opt}"
+        return option_symbol(index, dt, strike, opt)
 
     async def option_ltp(self, index: str, expiry: str, strike: float, option_type: str) -> float:
         try:

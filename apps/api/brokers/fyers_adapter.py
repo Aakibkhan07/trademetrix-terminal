@@ -86,10 +86,17 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
         if ":" in symbol:
             s = symbol.upper()
         else:
-            prefix = "BSE:" if symbol.upper().startswith("SENSEX") else "NSE:"
+            prefix = "BSE:" if symbol.upper().startswith(("SENSEX", "BANKEX")) else "NSE:"
             s = f"{prefix}{symbol.upper()}"
-        if s.endswith("-EQ"):
-            s = s[:-3]
+        # Fyers cash symbols carry their series: NSE:RELIANCE-EQ. This used to strip
+        # "-EQ", so every cash quote and order went out as NSE:RELIANCE, which Fyers
+        # does not know. Derivatives (digits + CE/PE/FUT) and -INDEX stay as they are.
+        rest = s.split(":", 1)[1]
+        is_derivative = any(ch.isdigit() for ch in rest) and rest.endswith(("CE", "PE", "FUT"))
+        if not is_derivative and not rest.endswith(
+            ("-EQ", "-BE", "-BZ", "-SM", "-ST", "-INDEX", "-GB", "-IV", "-RR")
+        ):
+            s = f"{s}-EQ"
         return s
 
     @staticmethod
