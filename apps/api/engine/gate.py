@@ -5,6 +5,7 @@ import re
 import time
 from datetime import UTC, datetime, date
 
+from core.config import settings
 from core.constants import STRIKE_INTERVALS
 from core.db import async_supabase, get_supabase
 from core.models import NormalizedOrder, OptionType, OrderResult, OrderStatus
@@ -447,7 +448,7 @@ async def execute_order(
             order.broker = broker
             order.is_paper = order.is_paper or broker == "paper"
 
-            if order.option_type:
+            if order.option_type and getattr(settings, "itm_strike_snap", False):
                 await _snap_to_itm_strike(user_id, order)
 
             lot_reason = _validate_quantity_for_instrument(order, order.broker)

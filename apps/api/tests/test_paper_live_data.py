@@ -266,3 +266,13 @@ def test_option_chain_honours_the_chosen_expiry() -> None:
 
 if __name__ == "__main__":  # pragma: no cover
     asyncio.run(test_snap_without_a_live_spot_keeps_the_traders_strike(None))
+
+
+def test_itm_snap_is_off_unless_configured(monkeypatch) -> None:
+    """The trader's strike is traded unless ITM_STRIKE_SNAP is switched on."""
+    import engine.gate as gate
+    from core.config import settings
+
+    assert settings.itm_strike_snap is False
+    src = inspect.getsource(gate.execute_order)
+    assert 'getattr(settings, "itm_strike_snap", False)' in src

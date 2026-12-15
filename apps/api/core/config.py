@@ -182,6 +182,13 @@ class Settings(BaseSettings):
     #: so an order on them is blocked, never sized from a guess.
     dhan_master_underlyings: str = ""
 
+    # ── ITM strike snap ─────────────────────────────────────────────────────
+    #: When on, every index option order (paper and live, manual and strategy) is
+    #: rewritten to the nearest in-the-money strike before it is placed. Off by default
+    #: since 2026-12-15: an order trades the strike the trader or strategy chose, so a
+    #: paper test measures that choice. Set ITM_STRIKE_SNAP=true to bring the snap back.
+    itm_strike_snap: bool = False
+
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
 
 
