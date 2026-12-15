@@ -174,6 +174,13 @@ class Settings(BaseSettings):
     dhan_master_use_mmap: bool = False
     #: Where the mapped store lives. Only read when the flag above is on.
     dhan_master_store_dir: str = "/app/data/dhan_instruments"
+    #: Optional comma-separated list of underlyings to keep from the Dhan master, e.g.
+    #: "NIFTY,BANKNIFTY,FINNIFTY,MIDCPNIFTY,SENSEX,BANKEX". Empty keeps every derivative
+    #: contract (the production default). On a small instance (512 MB) the full master
+    #: does not fit next to the app; the index-only subset is a few percent of it and is
+    #: all the options leg builder trades. Contracts outside the list stay unresolvable,
+    #: so an order on them is blocked, never sized from a guess.
+    dhan_master_underlyings: str = ""
 
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
 

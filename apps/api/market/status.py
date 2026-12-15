@@ -12,6 +12,11 @@ TRADING_START_MIN = 15
 TRADING_END_HOUR = 15
 TRADING_END_MIN = 30
 
+#: India Standard Time. The times below are built as IST wall-clock values and must
+#: carry the +05:30 offset: they used to be `utcnow() + 5h30` with tzinfo still UTC,
+#: so "09:15+00:00" went out and every browser rendered the next open as 2:45 PM IST.
+IST = timezone(timedelta(hours=5, minutes=30), "IST")
+
 
 class MarketStatusService:
     _instance = None
@@ -30,8 +35,7 @@ class MarketStatusService:
         self._last_holiday_sync: datetime | None = None
 
     def is_market_open(self) -> bool:
-        now = datetime.now(UTC)
-        ist = now + timedelta(hours=5, minutes=30)
+        ist = datetime.now(IST)
 
         if ist.weekday() >= 5:
             return False
@@ -49,8 +53,7 @@ class MarketStatusService:
         if cached:
             return cached
 
-        now = datetime.now(UTC)
-        ist = now + timedelta(hours=5, minutes=30)
+        ist = datetime.now(IST)
         is_open = self.is_market_open()
 
         market_open = ist.replace(hour=TRADING_START_HOUR, minute=TRADING_START_MIN, second=0, microsecond=0)
@@ -90,7 +93,7 @@ class MarketStatusService:
     def _next_holiday_date(self, ist: datetime) -> str:
         for h in self._holidays:
             try:
-                h_date = datetime.strptime(h, "%Y-%m-%d").replace(tzinfo=timezone(timedelta(hours=5, minutes=30)))
+                h_date = datetime.strptime(h, "%Y-%m-%d").replace(tzinfo=IST)
                 if h_date > ist:
                     return h
             except Exception:

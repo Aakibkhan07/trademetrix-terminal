@@ -94,7 +94,7 @@ class SquareoffService:
     ) -> dict:
         supabase = get_supabase()
         existing = await async_safe_single(
-            supabase.table(SQUAREOFF_TABLE).select("id").eq("user_id", user_id)
+            supabase.table(SQUAREOFF_TABLE).select("user_id").eq("user_id", user_id)
         )
         payload: dict[str, Any] = {
             "user_id": user_id,

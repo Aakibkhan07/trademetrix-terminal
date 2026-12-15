@@ -6,7 +6,16 @@ from market.cache import market_cache
 logger = logging.getLogger(__name__)
 
 
-def _yahoo_period(days: int) -> str:
+#: Yahoo's own history depth per intraday interval, in days. Asking for more (e.g.
+#: period "1y" at 15m) makes Yahoo return nothing at all rather than the most
+#: recent part, which is how NIFTY 15m 365d backtests ended up with 0 candles.
+_YAHOO_INTRADAY_MAX_DAYS = {
+    "1m": 7, "2m": 59, "5m": 59, "15m": 59, "30m": 59, "90m": 59,
+    "60m": 729, "1h": 729,
+}
+
+
+def _yahoo_period(days: int, interval: str = "1d") -> str:
     """Map a requested window (days) to a yfinance period token.
 
     yfinance only accepts fixed tokens (1mo/3mo/6mo/1y/2y/5y/10y/max) — a raw
@@ -15,6 +24,10 @@ def _yahoo_period(days: int) -> str:
     the window; 10y as the hard cap.
     """
     d = max(1, int(days))
+    cap = _YAHOO_INTRADAY_MAX_DAYS.get((interval or "").lower())
+    if cap is not None and d > cap:
+        # Return the most recent `cap` days instead of an empty frame.
+        return f"{cap}d"
     if d <= 30:
         return "1mo"
     if d <= 90:
@@ -124,7 +137,7 @@ class HistoricalDataEngine:
         try:
             from providers.yahoo import fetch_historical
 
-            period = _yahoo_period(days)
+            period = _yahoo_period(days, interval)
             candles = await fetch_historical(mapped, interval=interval, period=period)
             if candles:
                 logger.info("Fetched %d candles from Yahoo fallback for %s", len(candles), symbol)

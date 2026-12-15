@@ -64,7 +64,7 @@ export function MarketOverview({ market, marketLoading, isOffline }: {
           <span className="t-faint" style={{ fontSize: 12 }}>
             {open
               ? `Closes ${market.close_time.slice(11, 16)} IST`
-              : `Next open ${new Date(market.next_open).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} IST`}
+              : `Next open ${new Date(market.next_open).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} IST`}
           </span>
         )}
         <span className="t-faint" style={{ fontSize: 12, marginLeft: 'auto' }}>
