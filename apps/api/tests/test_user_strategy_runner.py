@@ -172,3 +172,73 @@ async def test_activate_deactivate_strategy():
         await runner.activate_strategy("strat-1")
         await runner.deactivate_strategy("strat-1", reason="test")
         assert mock_cancel.called
+
+
+# ── Square-off closes what the strategy actually holds (Dec 2026) ──
+
+def test_open_legs_are_the_net_filled_quantity_per_symbol():
+    from engine.user_strategy_runner import _net_open_legs
+    rows = [
+        {"symbol": "BSE:SENSEX26D1785000CE", "side": "SELL", "quantity": 20, "filled_quantity": 20, "status": "FILLED", "is_paper": True},
+        {"symbol": "BSE:SENSEX26D1785000PE", "side": "SELL", "quantity": 20, "filled_quantity": 20, "status": "FILLED", "is_paper": True},
+        {"symbol": "BSE:SENSEX26D1785000PE", "side": "BUY", "quantity": 20, "filled_quantity": 20, "status": "FILLED", "is_paper": True},
+        {"symbol": "BSE:SENSEX26D1785100CE", "side": "BUY", "quantity": 20, "filled_quantity": 0, "status": "REJECTED", "is_paper": True},
+    ]
+    legs = _net_open_legs(rows)
+    assert legs == [{
+        "leg_order": 1, "symbol": "BSE:SENSEX26D1785000CE", "side": "sell",
+        "quantity": 20, "is_paper": True,
+    }]
+
+
+def test_open_legs_never_invent_a_strike():
+    from engine.user_strategy_runner import _net_open_legs
+    assert _net_open_legs([]) == []
+    legs = _net_open_legs([
+        {"symbol": "NSE:NIFTY26D2226000CE", "side": "BUY", "quantity": 65, "status": "FILLED", "is_paper": True},
+    ])
+    assert legs[0]["symbol"] == "NSE:NIFTY26D2226000CE"
+    assert legs[0]["quantity"] == 65
+    assert "24000" not in legs[0]["symbol"]
+
+
+def test_paper_square_off_order_stays_on_paper_and_on_its_exchange():
+    from risk.leg_controls import build_square_off_order
+    order = build_square_off_order("s", "u", "BSE:SENSEX26D1785000CE", "sell", 20, 1,
+                                   reason="time_square_off", is_paper=True)
+    assert order.is_paper is True
+    assert order.side.value == "BUY"
+    assert order.exchange == "BSE"
+
+
+@pytest.mark.asyncio
+async def test_square_off_passes_paper_mode_through_to_the_order():
+    from risk import leg_controls
+    sent = []
+
+    async def fake_exec(user_id, strategy_id, order, source):
+        sent.append(order)
+        return {"success": True, "reason": ""}
+
+    with patch.object(leg_controls, "_is_squared_off", AsyncMock(return_value=False)), \
+            patch.object(leg_controls, "_mark_squared_off", AsyncMock()), \
+            patch.object(leg_controls, "_record_audit", AsyncMock()), \
+            patch.object(leg_controls, "execute_leg_control", fake_exec):
+        await leg_controls.handle_square_off("u", "s", [{
+            "leg_order": 1, "symbol": "NSE:NIFTY26D2226000CE", "side": "buy",
+            "quantity": 65, "is_paper": True,
+        }], "15:15")
+    assert len(sent) == 1 and sent[0].is_paper is True and sent[0].exchange == "NFO"
+
+
+@pytest.mark.asyncio
+async def test_paper_broker_marks_its_orders_as_paper_for_the_account():
+    from core.models import NormalizedOrder, OrderSide, OrderType, ProductType
+    from paper.paper_broker import PaperBroker
+    b = PaperBroker("user-9")
+    order = NormalizedOrder(symbol="NSE:RELIANCE-EQ", exchange="NSE", side=OrderSide.BUY,
+                            order_type=OrderType.MARKET, product=ProductType.INTRADAY, quantity=1)
+    with patch.object(b, "_check_margin", AsyncMock(return_value=False)):
+        await b.place_order(order)
+    assert order.is_paper is True
+    assert order.user_id == "user-9"

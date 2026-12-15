@@ -6,6 +6,7 @@ import { getAppVersion } from '@/components/app-version'
 import { BrokerLogo } from '@/components/broker-logos'
 import { useMarketData } from '@/lib/use-market-data'
 import { displayPrice, positionPnl } from '@/lib/positions'
+import { closedTrades, drawdownSeries, equityCurve, monthlyPnl, winLoss } from '@/lib/trade-performance'
 
 /* ========== Types ========== */
 
@@ -98,7 +99,7 @@ const EquityChart = memo(function EquityChart({ points, height = 160 }: { points
 })
 
 const MonthlyChart = memo(function MonthlyChart({ returns: r }: { returns: number[] }) {
-  if (r.length < 2) return null
+  if (r.length < 1) return null
   const mx = Math.max(...r.map(Math.abs), 1)
   const w = 600; const pad = { top: 12, right: 12, bottom: 24, left: 42 }
   const cw = w - pad.left - pad.right; const bw = Math.max(cw / r.length - 2, 6)
@@ -140,10 +141,10 @@ const WinDonut = memo(function WinDonut({ wins, losses }: { wins: number; losses
   )
 })
 
-const DrawdownChart = memo(function DrawdownChart({ points }: { points: number[] }) {
-  if (points.length < 2) return null
-  let peak = points[0]; const dd = points.map(v => { const d = peak > 0 ? ((v - peak) / peak) * 100 : 0; if (v > peak) peak = v; return d })
-  const min = Math.min(...dd, -0.1); const max = 0
+/** `drawdowns` are rupees below the running best (0 or negative), from `drawdownSeries`. */
+const DrawdownChart = memo(function DrawdownChart({ drawdowns: dd }: { drawdowns: number[] }) {
+  if (dd.length < 2) return null
+  const min = Math.min(...dd, -1); const max = 0
   const range = max - min || 1
   const w = 600; const pad = { top: 16, right: 16, bottom: 24, left: 52 }
   const cw = w - pad.left - pad.right; const ch = 100 - pad.top - pad.bottom
@@ -153,10 +154,10 @@ const DrawdownChart = memo(function DrawdownChart({ points }: { points: number[]
   return (
     <svg viewBox={`0 0 ${w} ${pad.top + ch + pad.bottom}`} style={{ width: '100%', height: 'auto' }}>
       <line x1={pad.left} y1={y(0)} x2={w - pad.right} y2={y(0)} stroke="color-mix(in srgb, var(--violet) 10%, transparent)" strokeWidth={1} />
-      {[-5, -10, -15, -20].filter(v => v >= min).map(v => (
+      {[0.25, 0.5, 0.75, 1].map(f => min * f).map(v => (
         <g key={v}>
           <line x1={pad.left} y1={y(v)} x2={w - pad.right} y2={y(v)} stroke="color-mix(in srgb, var(--red) 6%, transparent)" strokeWidth={1} />
-          <text x={pad.left - 4} y={y(v) + 3} textAnchor="end" fill="var(--text-faint)" fontSize={10} fontFamily="var(--font-mono)">{v}%</text>
+          <text x={pad.left - 4} y={y(v) + 3} textAnchor="end" fill="var(--text-faint)" fontSize={10} fontFamily="var(--font-mono)">{'\u20B9'}{Math.round(v)}</text>
         </g>
       ))}
       <path d={`${fill}L${x(dd.length - 1)},${pad.top + ch}L${x(0)},${pad.top + ch}Z`}
@@ -262,6 +263,19 @@ function ClientDashboard({ email, user, onSignOut }: { email: string; user: User
     const live = ticks[p.symbol]
     return s + (live ? p.quantity * (live.last_price - p.average_buy_price) : p.unrealised_pnl || 0)
   }, 0), [positions, ticks])
+
+  // Every performance figure comes from round trips that actually closed (see lib/trade-performance).
+  const perf = useMemo(() => {
+    const trades = closedTrades(orders)
+    const curve = equityCurve(trades)
+    return {
+      trades,
+      curve,
+      drawdowns: drawdownSeries(curve),
+      months: monthlyPnl(trades),
+      ...winLoss(trades),
+    }
+  }, [orders])
 
   const orderStats = {
     total: orders.length,
@@ -689,8 +703,8 @@ function ClientDashboard({ email, user, onSignOut }: { email: string; user: User
           <>
             <div className="t-grid-4" style={{ gap: 10 }}>
               {[
-                { label: 'TOTAL TRADES', value: orderStats.total.toString() },
-                { label: 'WIN RATE', value: orderStats.total > 0 ? `${Math.round((orderStats.filled / orderStats.total) * 100)}%` : '-', color: orderStats.total > 0 ? 'var(--text-green)' : 'var(--text-faint)' },
+                { label: 'CLOSED TRADES', value: perf.trades.length.toString() },
+                { label: 'WIN RATE', value: perf.wins + perf.losses > 0 ? `${Math.round((perf.wins / (perf.wins + perf.losses)) * 100)}%` : '-', color: perf.wins + perf.losses > 0 ? 'var(--text-green)' : 'var(--text-faint)' },
                 { label: 'OPEN P&L', value: `${totalPnl >= 0 ? '+' : ''}\u20B9${fmt(Math.abs(totalPnl))}`, color: totalPnl >= 0 ? 'var(--text-green)' : 'var(--text-red)' },
                 { label: 'STRATEGIES', value: activeStrategies.length.toString(), color: 'var(--violet)' },
               ].map(c => (
@@ -701,44 +715,47 @@ function ClientDashboard({ email, user, onSignOut }: { email: string; user: User
               ))}
             </div>
 
-            {orders.filter(o => o.status === 'FILLED').length >= 2 && (
-              <div className="t-panel" style={{ padding: '12px 14px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <h3 style={{ margin: 0, fontSize: 13, fontWeight: 600, letterSpacing: '0.03em' }}>Equity Curve</h3>
-                  <span className="t-faint" style={{ fontSize: 11 }}>{orders.length} data points</span>
-                </div>
-                <EquityChart points={orders.filter(o => o.status === 'FILLED').length > 1
-                  ? orders.filter(o => o.status === 'FILLED').map((_, i, a) => (i + 1) * (totalPnl / Math.max(a.length, 1)))
-                  : [0, 1]}
-                  height={160} />
+            {perf.trades.length === 0 ? (
+              <div className="t-panel" style={{ padding: '18px 14px', textAlign: 'center' }}>
+                <span className="t-faint" style={{ fontSize: 12 }}>
+                  No closed trades yet. The equity curve, drawdown, monthly P&amp;L and win rate appear once a position is opened and closed.
+                </span>
               </div>
-            )}
-
-            {orders.filter(o => o.status === 'FILLED').length >= 2 && (
-              <div className="t-panel" style={{ padding: '12px 14px' }}>
-                <h3 style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 600, letterSpacing: '0.03em' }}>Drawdown</h3>
-                <DrawdownChart points={orders.length > 1
-                  ? orders.map((_, i, a) => (i + 1) * (totalPnl / Math.max(a.length, 1)))
-                  : [0, 1]}
-                />
-              </div>
-            )}
-
-            {orders.filter(o => o.status === 'FILLED').length >= 2 && (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: 12, alignItems: 'start' }}>
+            ) : (
+              <>
                 <div className="t-panel" style={{ padding: '12px 14px' }}>
-                  <h3 style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 600, letterSpacing: '0.03em' }}>Monthly Returns</h3>
-                  <MonthlyChart returns={Array.from({ length: 12 }, () => (Math.random() - 0.4) * 5000)} />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                    <h3 style={{ margin: 0, fontSize: 13, fontWeight: 600, letterSpacing: '0.03em' }}>Equity Curve (realised P&amp;L)</h3>
+                    <span className="t-faint" style={{ fontSize: 11 }}>{perf.trades.length} closed trades</span>
+                  </div>
+                  <EquityChart points={perf.curve} height={160} />
                 </div>
-                <div className="t-panel" style={{ padding: '12px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                  <h3 style={{ margin: '0 0 4px', fontSize: 13, fontWeight: 600 }}>Win / Loss</h3>
-                  <WinDonut wins={orderStats.filled} losses={orderStats.rejected} />
-                  <div style={{ display: 'flex', gap: 12, marginTop: 6, fontSize: 11 }}>
-                    <span style={{ color: 'var(--text-green)' }}>{orderStats.filled} W</span>
-                    <span style={{ color: 'var(--text-red)' }}>{orderStats.rejected} L</span>
+
+                <div className="t-panel" style={{ padding: '12px 14px' }}>
+                  <h3 style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 600, letterSpacing: '0.03em' }}>Drawdown</h3>
+                  <DrawdownChart drawdowns={perf.drawdowns} />
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: 12, alignItems: 'start' }}>
+                  <div className="t-panel" style={{ padding: '12px 14px' }}>
+                    <h3 style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 600, letterSpacing: '0.03em' }}>Monthly P&amp;L (realised)</h3>
+                    <MonthlyChart returns={perf.months.map(m => m.pnl)} />
+                    <div className="t-faint" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 11, marginTop: 4 }}>
+                      {perf.months.map(m => (
+                        <span key={m.month}>{m.month}: {m.pnl >= 0 ? '+' : '-'}{'\u20B9'}{fmt(Math.abs(m.pnl))}</span>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="t-panel" style={{ padding: '12px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                    <h3 style={{ margin: '0 0 4px', fontSize: 13, fontWeight: 600 }}>Win / Loss</h3>
+                    <WinDonut wins={perf.wins} losses={perf.losses} />
+                    <div style={{ display: 'flex', gap: 12, marginTop: 6, fontSize: 11 }}>
+                      <span style={{ color: 'var(--text-green)' }}>{perf.wins} W</span>
+                      <span style={{ color: 'var(--text-red)' }}>{perf.losses} L</span>
+                    </div>
                   </div>
                 </div>
-              </div>
+              </>
             )}
 
             {/* P&L by Symbol */}
