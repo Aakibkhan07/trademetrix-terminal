@@ -49,8 +49,10 @@ add a second provider for the same fact — the whole point is that there is one
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 
 logger = logging.getLogger(__name__)
 
@@ -325,7 +327,51 @@ def resolve_lot_size(
     instrument = instrument_resolver.resolve(
         symbol, broker=broker, instrument_type=instrument_type
     )
-    return instrument.lot_size if instrument is not None else None
+    if instrument is not None:
+        return instrument.lot_size
+    return _index_option_lot_size(symbol, instrument_type=instrument_type)
+
+
+#: Index names a strategy or backtest names bare ("NIFTY"). No master row is keyed on
+#: the bare name, so the lot is read from that index's nearest listed option contract.
+_BARE_INDEX_RE = re.compile(r"^[A-Z]+$")
+
+
+def _index_option_lot_size(symbol: str, *, instrument_type: str = "") -> int | None:
+    """Lot size of the nearest listed option contract on a bare index name, or None.
+
+    Strategies, buyer strategies and backtests ask for the lot of "NIFTY" or "SENSEX".
+    The Dhan master has no row with that symbol (index rows are not ingested), so the
+    plain lookup above always failed and every index strategy refused to compile. The
+    answer still comes from a real contract row: the nearest unexpired option on that
+    underlying. An index whose lot is changing between series gets the lot of the
+    contract that would actually be traded next, not the smallest one seen.
+    """
+    if (instrument_type or "").upper() not in ("", "OPT", "OPTIDX", "FUT", "FUTIDX"):
+        return None
+    name = (symbol or "").split(":")[-1].strip().upper()
+    if name.endswith("-INDEX"):
+        name = name[: -len("-INDEX")]
+    name = {"NIFTY50": "NIFTY", "NIFTYBANK": "BANKNIFTY"}.get(name, name)
+    if not _BARE_INDEX_RE.match(name):
+        return None
+    try:
+        from market.dhan_instruments import INDEX_OPTION, dhan_instrument_provider
+        if not dhan_instrument_provider.is_loaded():
+            return None
+        dataset = dhan_instrument_provider.dataset
+        rows = dataset.rows_for_underlying(name) if dataset is not None else []
+    except Exception as exc:  # noqa: BLE001 - a lookup must fail closed, never raise
+        logger.warning("Index lot-size lookup failed for %s: %s", name, exc)
+        return None
+    today = date.today().isoformat()
+    live = sorted(
+        (c for c in rows
+         if c.instrument_family == INDEX_OPTION and c.lot_size
+         and (c.expiry_date or "") >= today),
+        key=lambda c: c.expiry_date or "",
+    )
+    return int(live[0].lot_size) if live else None
 
 
 def resolve_option_contract(

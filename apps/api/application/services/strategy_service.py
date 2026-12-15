@@ -14,41 +14,70 @@ _CONFIG_FIELDS = ("entry_time", "overall_sl_type", "overall_sl_value", "overall_
 
 
 async def _resolve_market_data(index_symbol: str, user_id: str) -> tuple[float, dict]:
-    """Fetch spot price and option chain for an index symbol, trying multiple sources."""
-    from market.historical import historical_engine
+    """Real spot price and option chain for an index, or a clear error.
 
-    try:
-        candles = await historical_engine.get_historical(
-            symbol=index_symbol, interval="1m", days=1, user_id=user_id,
-        )
-        if candles:
-            close_prices = [float(c.get("close", 0)) for c in candles if c.get("close")]
-            if close_prices:
-                spot = close_prices[-1]
-            else:
-                spot = 0.0
-        else:
-            spot = 0.0
-    except Exception:
-        spot = 0.0
-
-    if spot <= 0:
-        spot = 24000.0
-
+    This used to fall back to a spot of 24000 for every index (so a SENSEX strategy
+    was struck around 24000) and to a chain where every strike cost 1.0. A paper
+    trade is only useful if it is placed on the contract a live trade would use, so
+    the spot must be real; the chain is real when a source has it, and otherwise
+    carries strikes only, which ATM-offset legs need and premium legs refuse.
+    """
     from engine.strategy_compiler import STRIKE_INTERVALS
-    interval = STRIKE_INTERVALS.get(index_symbol, 50)
-    atm_strike = round(spot / interval) * interval
-    strikes = range(-10, 11)
-    strikes_data = []
-    for offset in strikes:
-        s = atm_strike + offset * interval
-        strikes_data.append({
-            "strike": s,
-            "CE": {"ltp": 1.0, "premium": 1.0, "delta": 0.5},
-            "PE": {"ltp": 1.0, "premium": 1.0, "delta": -0.5},
-        })
-    option_chain = {"strikes": strikes_data}
-    return spot, option_chain
+    from market.fyers_symbols import INDEX_SPOT
+    from market.historical import historical_engine
+    from market.live_quotes import live_ltps
+
+    index = (index_symbol or "").upper()
+    spot = 0.0
+    spot_symbol = INDEX_SPOT.get(index)
+    if spot_symbol:
+        try:
+            spot = float((await live_ltps([spot_symbol], user_id=user_id)).get(spot_symbol) or 0.0)
+        except Exception as exc:  # noqa: BLE001 - try the next source
+            logger.warning("Live spot lookup failed for %s: %s", index, exc)
+    if spot <= 0:
+        try:
+            candles = await historical_engine.get_historical(
+                symbol=index_symbol, interval="1m", days=1, user_id=user_id,
+            )
+            closes = [float(c.get("close", 0)) for c in (candles or []) if c.get("close")]
+            spot = closes[-1] if closes else 0.0
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Historical spot lookup failed for %s: %s", index, exc)
+            spot = 0.0
+    if spot <= 0:
+        raise ValueError(
+            f"Live price for {index} is not available right now. Connect Fyers in Brokers "
+            "and deploy again (during market hours the price comes from the live feed)."
+        )
+
+    strikes_data: list[dict] = []
+    try:
+        from market.option_chain import option_chain_engine
+        chain = await option_chain_engine.get_option_chain(index)
+        for row in (chain or {}).get("optionChain", []) or []:
+            strike = float(row.get("strike") or 0)
+            if strike <= 0:
+                continue
+            entry: dict = {"strike": strike}
+            for side, key in (("CE", "call"), ("PE", "put")):
+                leg = row.get(key) or {}
+                quote: dict = {}
+                if float(leg.get("ltp") or 0) > 0:
+                    quote["ltp"] = float(leg["ltp"])
+                if leg.get("delta"):
+                    quote["delta"] = float(leg["delta"])
+                entry[side] = quote
+            strikes_data.append(entry)
+    except Exception as exc:  # noqa: BLE001 - fall back to strikes only
+        logger.warning("Option chain lookup failed for %s: %s", index, exc)
+
+    if not strikes_data:
+        interval = STRIKE_INTERVALS.get(index, 50)
+        atm_strike = round(spot / interval) * interval
+        strikes_data = [{"strike": atm_strike + offset * interval, "CE": {}, "PE": {}}
+                        for offset in range(-10, 11)]
+    return spot, {"strikes": strikes_data}
 
 
 class StrategyService:
