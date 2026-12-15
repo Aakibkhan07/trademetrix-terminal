@@ -80,6 +80,10 @@ class NormalizedOrder(BaseModel):
     latency_ms: float | None = None
     slippage: float | None = None
     strategy_id: str | None = None
+    #: A builder strategy's id (``user_strategies.id``). ``orders.strategy_id`` points at the
+    #: catalog ``strategies`` table, so a user strategy's id cannot be stored there: the insert
+    #: fails its foreign key. Orders a user strategy places carry it here instead.
+    user_strategy_id: str | None = None
     user_id: str | None = None
     broker: str = ""
     instrument_type: InstrumentType = InstrumentType.EQ

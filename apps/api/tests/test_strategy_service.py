@@ -212,7 +212,7 @@ class TestDeployStrategy:
 
         # Market data is real or the deploy refuses; supply it here so the test
         # exercises the deploy flow rather than the network.
-        async def market_data(index_symbol, user_id):
+        async def market_data(index_symbol, user_id, expiry=""):
             return 24210.0, {"strikes": [{"strike": 24200.0, "CE": {}, "PE": {}}]}
 
         with patch("application.services.strategy_service.compile_user_strategy") as mock_compile, \

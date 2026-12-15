@@ -83,7 +83,8 @@ def make_strategy(
 SAMPLE_OPTION_CHAIN = {
     "symbol": "NIFTY",
     "spot_price": 24200.0,
-    "expiry": "03JUL2026",
+    # No "expiry": the compiler refuses premium/delta legs whose expiry differs from the
+    # chain's, and a fixed date here would stop matching the leg's expiry as time passes.
     "strikes": [
         {"strike": 24000, "CE": {"ltp": 250, "delta": 0.6}, "PE": {"ltp": 50, "delta": 0.4}},
         {"strike": 24100, "CE": {"ltp": 180, "delta": 0.55}, "PE": {"ltp": 80, "delta": 0.45}},

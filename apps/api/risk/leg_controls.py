@@ -105,6 +105,7 @@ def build_square_off_order(
         quantity=quantity,
         price=0.0,
         strategy_id=strategy_id,
+        user_strategy_id=strategy_id,
         user_id=user_id,
         source="leg_control",
         is_paper=is_paper,

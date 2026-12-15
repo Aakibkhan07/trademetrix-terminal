@@ -190,7 +190,7 @@ async def test_deploy_market_data_uses_live_spot_and_real_chain(monkeypatch):
     monkeypatch.setattr(option_chain_engine, "get_option_chain", chain)
     spot, data = await strategy_service._resolve_market_data("SENSEX", "u1")
     assert spot == 85030.0
-    assert data == {"strikes": [{"strike": 85000.0, "CE": {"ltp": 310.5}, "PE": {}}]}
+    assert data == {"strikes": [{"strike": 85000.0, "CE": {"ltp": 310.5}, "PE": {}}], "expiry": ""}
 
 
 @pytest.mark.asyncio
@@ -212,3 +212,41 @@ async def test_deploy_market_data_falls_back_to_strikes_only(monkeypatch):
     assert 85000 in strikes
     assert all(s["CE"] == {} and s["PE"] == {} for s in data["strikes"])
     assert 24000 not in strikes
+
+
+# ── per-leg contract (Codex review on PR 8) ──
+
+def test_price_rule_on_another_expiry_refuses(master):
+    from engine.strategy_compiler import compile_user_strategy
+    near = (date.today() + timedelta(days=2)).strftime("%d%b").upper()
+    chain = {"strikes": [{"strike": 85000.0, "CE": {"ltp": 300.0}, "PE": {"ltp": 280.0}}], "expiry": near}
+    s = _strategy("SENSEX", _leg(crit=StrikeCriteria.premium_closest, val=300.0, expiry=LegExpiry.next_weekly))
+    with pytest.raises(ValueError, match="expiry"):
+        compile_user_strategy(s, spot_price=85030.0, option_chain=chain)
+    # Same expiry as the chain: allowed.
+    s2 = _strategy("SENSEX", _leg(crit=StrikeCriteria.premium_closest, val=300.0))
+    plan = compile_user_strategy(s2, spot_price=85030.0, option_chain=chain)
+    assert plan.orders[0].strike_price == 85000.0
+
+
+def test_each_leg_is_sized_from_its_own_contract(master, monkeypatch):
+    import market.instruments as mi
+    from engine.strategy_compiler import compile_user_strategy
+    far = date.today() + timedelta(days=9)
+
+    def fake_option(underlying, *, expiry, strike, option_type, broker="dhan"):
+        lot = 30 if expiry == far.isoformat() else 20
+        return mi.Instrument(broker="dhan", security_id="1", broker_symbol="x",
+                             exchange_segment="BSE_FNO", instrument_type="OPT", lot_size=lot, source="t")
+
+    monkeypatch.setattr(mi, "resolve_option_contract", fake_option)
+    s = _strategy("SENSEX", _leg(1), _leg(2, opt=LegOptionType.pe, expiry=LegExpiry.next_weekly))
+    plan = compile_user_strategy(s, spot_price=85030.0, option_chain=_strikes_only(85030.0, 100))
+    assert [o.quantity for o in plan.orders] == [20, 30]
+
+
+def test_strategy_orders_carry_the_user_strategy_key(master):
+    from engine.strategy_compiler import compile_user_strategy
+    plan = compile_user_strategy(_strategy("NIFTY", _leg()), spot_price=25980.0,
+                                 option_chain=_strikes_only(25980.0, 50))
+    assert plan.orders[0].user_strategy_id == "s1"
