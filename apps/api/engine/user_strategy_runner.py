@@ -13,7 +13,6 @@ from datetime import UTC, datetime, timedelta, timezone
 
 from core.cache import cache
 from core.db import get_supabase
-from core.models import UserStrategy, normalize_user_strategy_row
 from core.safe_query import async_safe_execute, async_safe_single
 from risk.leg_controls import (
     cancel_pending_reentries, handle_square_off,
@@ -94,7 +93,7 @@ class UserStrategyRunner:
                 strategy_id, user_id, exit_time, current_time,
             )
 
-            legs = await _get_open_legs(strategy_id)
+            legs = await _get_open_legs(strategy_id, user_id)
             if legs:
                 results = await handle_square_off(user_id, strategy_id, legs, current_time)
                 for r in results:
@@ -119,66 +118,57 @@ class UserStrategyRunner:
             await cancel_pending_reentries(row["user_id"], strategy_id, reason=reason)
 
 
-async def _get_open_legs(strategy_id: str) -> list[dict]:
-    """Get open legs for a strategy from the last deploy/execution state.
+async def _get_open_legs(strategy_id: str, user_id: str = "") -> list[dict]:
+    """What this strategy still holds, from its own filled orders.
 
-    Reads the legs jsonb column from user_strategies to determine which legs
-    still have open positions.
+    This used to rebuild legs from the strategy's settings: strike = ATM-offset x interval
+    (so an ATM leg became strike 0, then 24000), on a calendar-guessed expiry, in a symbol
+    format no broker uses, and always as a live order. The square-off therefore never
+    matched the contract the deploy had bought. The net filled quantity per symbol of the
+    strategy's own orders is what is open, in the mode (paper or live) it was opened in.
     """
-    supabase = get_supabase()
-    row = await async_safe_single(
-        supabase.table("user_strategies")
-        .select("*")
-        .eq("id", strategy_id)
+    query = (
+        get_supabase().table("orders")
+        .select("symbol, side, quantity, filled_quantity, status, is_paper, user_id")
+        .eq("strategy_id", strategy_id)
     )
-    if not row:
-        return []
+    if user_id:
+        query = query.eq("user_id", user_id)
+    rows = await async_safe_execute(query)
+    return _net_open_legs(rows or [])
 
-    strategy = UserStrategy(**normalize_user_strategy_row(dict(row)))
-    if not strategy.legs:
-        return []
 
-    legs_data = strategy.legs
-    if isinstance(legs_data, list) and legs_data and hasattr(legs_data[0], "model_dump"):
-        legs_data = [l.model_dump() for l in legs_data]
-
-    lot_size = resolve_lot_size(strategy.index_symbol)
-    symbol = strategy.index_symbol
-    expiry_str = ""
-
-    from market.instruments import resolve_lot_size
-    from engine.strategy_compiler import resolve_expiry
-    if legs_data and isinstance(legs_data, list) and legs_data:
-        if isinstance(legs_data[0], dict):
-            from core.models import UserStrategyLeg
-            first_leg = UserStrategyLeg(**{k: v for k, v in legs_data[0].items() if v is not None})
-            if first_leg.segment:
-                expiry_str = resolve_expiry(first_leg, symbol)
-
-    result = []
-    for leg in (legs_data or []):
-        if isinstance(leg, dict):
-            leg_order = leg.get("leg_order", 0)
-            position = leg.get("position", "buy")
-            lots = leg.get("lots", 1)
-            option_type = leg.get("option_type", "CE")
-            strike_value = leg.get("strike_value", 0)
-
-            from engine.strategy_compiler import STRIKE_INTERVALS
-            interval = STRIKE_INTERVALS.get(symbol, 50)
-            strike_price = int(strike_value) * interval if strike_value else 0
-            strike_val = abs(strike_price)
-            if strike_val <= 0:
-                strike_val = 24000
-
-            order_symbol = f"{symbol}{expiry_str}{strike_val}{option_type}"
-            result.append({
-                "leg_order": leg_order,
-                "symbol": order_symbol,
-                "side": position,
-                "quantity": lots * lot_size,
-            })
-    return result
+def _net_open_legs(rows: list[dict]) -> list[dict]:
+    net: dict[str, int] = {}
+    paper: dict[str, bool] = {}
+    order: list[str] = []
+    for row in rows:
+        status = str(row.get("status") or "").upper()
+        filled = int(row.get("filled_quantity") or 0)
+        if filled <= 0 and status == "FILLED":
+            filled = int(row.get("quantity") or 0)
+        if filled <= 0:
+            continue
+        symbol = str(row.get("symbol") or "")
+        if not symbol:
+            continue
+        sign = 1 if str(row.get("side") or "").upper() == "BUY" else -1
+        if symbol not in net:
+            order.append(symbol)
+            net[symbol] = 0
+        net[symbol] += sign * filled
+        paper[symbol] = paper.get(symbol, False) or bool(row.get("is_paper"))
+    legs = []
+    for i, symbol in enumerate((s for s in order if net[s] != 0), start=1):
+        qty = net[symbol]
+        legs.append({
+            "leg_order": i,
+            "symbol": symbol,
+            "side": "buy" if qty > 0 else "sell",
+            "quantity": abs(qty),
+            "is_paper": paper[symbol],
+        })
+    return legs
 
 
 async def _mark_squared_off_today(user_id: str, strategy_id: str) -> bool:

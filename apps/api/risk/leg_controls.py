@@ -90,11 +90,15 @@ def build_square_off_order(
     quantity: int,
     leg_order: int,
     reason: str = "square_off",
+    *,
+    is_paper: bool = False,
 ) -> NormalizedOrder:
     opposite = OrderSide.SELL if side.lower() == "buy" else OrderSide.BUY
+    # A paper position is closed on paper. Without this a paper strategy's exit went to the
+    # user's live broker, which would place a real order once a broker is connected.
     return NormalizedOrder(
         symbol=symbol,
-        exchange="NFO",
+        exchange="BSE" if symbol.upper().startswith("BSE:") else "NFO",
         side=opposite,
         order_type=OrderType.MARKET,
         product=ProductType.INTRADAY,
@@ -103,7 +107,7 @@ def build_square_off_order(
         strategy_id=strategy_id,
         user_id=user_id,
         source="leg_control",
-        is_paper=False,
+        is_paper=is_paper,
     )
 
 async def _get_reentry_count(user_id: str, strategy_id: str, leg_order: int) -> int:
@@ -220,6 +224,7 @@ async def handle_square_off(
             leg_info.get("quantity", 0),
             leg_order,
             reason="time_square_off",
+            is_paper=bool(leg_info.get("is_paper", False)),
         )
         result = await execute_leg_control(user_id, strategy_id, order, "time_square_off")
         await _mark_squared_off(user_id, strategy_id, leg_order)

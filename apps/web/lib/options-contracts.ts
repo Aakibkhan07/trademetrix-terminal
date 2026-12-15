@@ -113,10 +113,27 @@ export interface GeneratedContract {
   symbol: string
 }
 
-/** Group raw expiry codes (e.g. "26AUG") into nearest (weekly-ish) and farthest (monthly-ish). */
+/** Month part of an expiry code ("26AUG" -> "AUG"), or "" when it has none. */
+function expiryMonth(code: string): string {
+  const m = /([A-Z]{3})/.exec((code || '').toUpperCase())
+  return m ? m[1] : ''
+}
+
+/**
+ * Group raw expiry codes (e.g. "26AUG"), listed nearest first, into the nearest expiry and the
+ * current monthly contract.
+ *
+ * The monthly contract is the last expiry of its month: the first code whose next code falls in
+ * another month. This used to take the *farthest* listed expiry, which for NIFTY is a contract
+ * years out (shown as "Monthly 24JUN"), so "Monthly" traded a far LEAP instead of this month.
+ */
 export function groupExpiries(expiries: string[]): { weekly: string | null; monthly: string | null; all: string[] } {
   if (!expiries.length) return { weekly: null, monthly: null, all: [] }
-  return { weekly: expiries[0], monthly: expiries[expiries.length - 1], all: expiries }
+  let monthly = expiries[expiries.length - 1]
+  for (let i = 0; i < expiries.length - 1; i++) {
+    if (expiryMonth(expiries[i]) !== expiryMonth(expiries[i + 1])) { monthly = expiries[i]; break }
+  }
+  return { weekly: expiries[0], monthly, all: expiries }
 }
 
 /** Build the full trader selection → exchange contract. Never requires typing. */

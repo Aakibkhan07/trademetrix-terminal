@@ -284,6 +284,12 @@ class PaperBroker:
         order_id = f"paper_{self._order_counter}_{int(time.time())}"
         order.broker_order_id = order_id
         order.broker = PAPER_BROKER
+        # A paper order is paper and belongs to this account, whoever built it. Orders from a
+        # strategy deploy arrive without either, and were stored as live orders of no user,
+        # so nothing could find them again to square them off.
+        order.is_paper = True
+        if not order.user_id:
+            order.user_id = self.user_id
 
         await asyncio.sleep(self._config.broker_delay_ms / 1000)
 
