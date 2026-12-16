@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { Outfit, DM_Sans } from 'next/font/google'
+import localFont from 'next/font/local'
 import './globals.css'
 import { Providers } from './providers'
 import AppLayout from '@/components/app-layout'
@@ -8,16 +8,20 @@ import AnalyticsTracker from '@/components/analytics-tracker'
 import QuickOrderDrawer from '@/components/quick-order-drawer'
 import PwaRegister from '@/components/pwa-register'
 
-const outfit = Outfit({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800'],
+// Self-hosted (OFL, from Fontsource) so builds never fetch Google Fonts. The fetch
+// failed intermittently in CI ("Cannot read properties of null (reading '1')").
+const outfit = localFont({
+  src: './fonts/outfit-latin-wght.woff2',
+  weight: '100 900',
   variable: '--font-display',
+  display: 'swap',
 })
 
-const dmSans = DM_Sans({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
+const dmSans = localFont({
+  src: './fonts/dm-sans-latin-wght.woff2',
+  weight: '100 1000',
   variable: '--font-body',
+  display: 'swap',
 })
 
 export const viewport = {
