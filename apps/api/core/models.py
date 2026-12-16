@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from enum import StrEnum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_serializer
 
 
 class OptionType(StrEnum):
@@ -92,6 +92,14 @@ class NormalizedOrder(BaseModel):
     option_type: OptionType | None = None
     is_paper: bool = False
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+    @field_serializer("total_value")
+    def _serialize_total_value(self, value: float) -> float:
+        # Nothing ever set total_value, so every stored order said 0 and the journal and
+        # daily report summed to nothing. Derive it from the fill when it was left unset.
+        if value:
+            return value
+        return round((self.average_price or 0.0) * (self.filled_quantity or 0), 2)
 
 
 class OrderResult(BaseModel):

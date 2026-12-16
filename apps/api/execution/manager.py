@@ -571,6 +571,8 @@ latency_ms=elapsed_ms,
                 update_data["filled_quantity"] = order.filled_quantity
             if order.average_price:
                 update_data["average_price"] = order.average_price
+                if order.filled_quantity:
+                    update_data["total_value"] = round(order.average_price * order.filled_quantity, 2)
             await async_supabase(lambda: supabase.table("orders").update(update_data).eq("user_id", user_id).eq("client_order_id", order.client_order_id).execute())
         except Exception as e:
             logger.error("Failed to update order in DB: %s", e)

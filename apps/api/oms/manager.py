@@ -958,6 +958,8 @@ class OrderManager:
             if target in (OMSOrderState.FILLED, OMSOrderState.PARTIAL):
                 data["filled_at"] = datetime.now(UTC).isoformat()
                 data["filled_quantity"] = order.filled_quantity
+                if order.average_price and order.filled_quantity:
+                    data["total_value"] = round(order.average_price * order.filled_quantity, 2)
             await async_supabase(lambda: supabase.table("orders").update(data)
                                  .eq("user_id", order.user_id)
                                  .eq("broker_order_id", order.broker_order_id)

@@ -47,6 +47,8 @@ async def broker_order_update(request: Request, x_webhook_secret: str = Header(d
         update["filled_quantity"] = filled_qty
     if avg_price is not None:
         update["average_price"] = avg_price
+        if filled_qty:
+            update["total_value"] = round(float(avg_price) * int(filled_qty), 2)
     if rejection_reason:
         update["message"] = rejection_reason
 
