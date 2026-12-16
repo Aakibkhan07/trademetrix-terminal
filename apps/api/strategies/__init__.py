@@ -19,6 +19,7 @@ from strategies.option_wheel import OptionWheel
 from strategies.arbitrage_hunter import ArbitrageHunter
 from strategies.hero_zero import HeroZero
 from strategies.intraday_momentum import IntradayMomentum
+from strategies.signal_option_buyer import SignalOptionBuyer
 
 _strategy_registry: dict[str, type[BaseStrategy]] = {}
 
@@ -101,6 +102,7 @@ _STRATEGY_CATEGORIES: dict[str, str] = {
     "orb_pro": "breakout",
     "expiry_hunter": "options",
     "hero_zero": "options",
+    "signal_option_buyer": "options",
     "rsi_mean_reversion": "mean_reversion",
     "bollinger_bandit": "mean_reversion",
     "vwap_band": "scalping",
@@ -175,6 +177,9 @@ _STRATEGY_TIERS: dict[str, StrategyInfo] = {
     "hero_zero": StrategyInfo(
         key="hero_zero", name="Hero Zero", description="Expiry Hero Zero — far OTM 5-15 premium, 3-5x target, 40% SL, 15m/5m", required_tier="pro",
     ),
+    "signal_option_buyer": StrategyInfo(
+        key="signal_option_buyer", name="Signal Option Buyer", description="Buys ATM CE/PE on a candle strategy's BUY/SELL signal; premium SL, 1:2-1:5 target, trailing stop", required_tier="pro",
+    ),
 }
 
 register_strategy("trend_rider", TrendRider)
@@ -195,6 +200,7 @@ register_strategy("option_wheel", OptionWheel)
 register_strategy("arbitrage_hunter", ArbitrageHunter)
 register_strategy("hero_zero", HeroZero)
 register_strategy("intraday_momentum", IntradayMomentum)
+register_strategy("signal_option_buyer", SignalOptionBuyer)
 
 
 __all__ = [

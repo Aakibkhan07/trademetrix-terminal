@@ -22,8 +22,9 @@ class HeroZero(BuyerBase):
         cfg = config or {}
         self.symbol = (cfg.get("symbol") or cfg.get("index") or "NIFTY").upper()
         self.bc.index = self.symbol
-        self.bc.sl_pct = 40.0
-        self.bc.rr_target = 3.5
+        # Hero Zero's defaults; a config may set its own stop and target.
+        self.bc.sl_pct = float(cfg.get("sl_pct", 40.0))
+        self.bc.rr_target = float(cfg.get("rr_target", 3.5))
         self.bc.rr_min = 2.0
         self.bc.rr_max = 5.0
         self._is_expiry = False
@@ -109,7 +110,7 @@ class HeroZero(BuyerBase):
             return
         if cepe == "PE" and spot > self.or_low:
             return
-        sl_prem = p0 * 0.6
+        sl_prem = p0 * (1 - self.bc.sl_pct / 100.0)
         lots, qty, r = self._premium_size(p0, sl_prem, self.lot_size)
         if lots < 1:
             return

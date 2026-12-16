@@ -178,6 +178,36 @@ export interface BuyerBacktestTrade {
   exit_ts?: string
 }
 
+export interface StrategyResearchStatus {
+  running: boolean
+  run_id: string | null
+  done: number
+  total: number
+  error: string | null
+}
+
+export interface StrategyResearchRow {
+  strategy_id: string
+  strategy_key: string
+  index: string
+  passed: boolean
+  is_trades: number
+  is_win_rate: number
+  is_return_pct: number
+  is_profit_factor: number
+  oos_trades: number
+  oos_win_rate: number
+  oos_return_pct: number
+  oos_profit_factor: number
+  oos_max_dd_pct: number
+}
+
+export interface StrategyResearchResponse {
+  status: StrategyResearchStatus
+  run_id: string | null
+  results: StrategyResearchRow[]
+}
+
 export interface BuyerBacktestResult {
   symbol: string
   strategy: string
@@ -622,6 +652,9 @@ export const api = {
         request<{ message: string }>(`/buyer-strategies/deactivate/${id}`, { method: 'POST' }),
       backtest: (data: { strategy_key: string; symbol: string; exchange: string; days: number; initial_capital: number; config?: Record<string, unknown> }) =>
         request<BuyerBacktestResult>('/buyer-strategies/backtest', { method: 'POST', body: { interval: '5m', ...data } }),
+      startResearch: () =>
+        request<StrategyResearchStatus & { started: boolean }>('/buyer-strategies/research', { method: 'POST' }),
+      research: () => request<StrategyResearchResponse>('/buyer-strategies/research'),
     },
     admins: {
       list: () => request<{ admins: { id: string; email: string; full_name: string; is_admin: boolean; role: string }[] }>('/admin/admins'),

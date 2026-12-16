@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
-BUYER_KEYS = frozenset({"momentum_breakout_buyer", "trend_rider_buyer", "long_straddle", "hero_zero"})
+BUYER_KEYS = frozenset({"momentum_breakout_buyer", "trend_rider_buyer", "long_straddle", "hero_zero", "signal_option_buyer"})
 CACHE_ACTIVE_KEY = "buyer_runner:active"
 CACHE_CONFIG_PREFIX = "buyer_runner:config:"
 CACHE_INDEX_PREFIX = "buyer_runner:index:"

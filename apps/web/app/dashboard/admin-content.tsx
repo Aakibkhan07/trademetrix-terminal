@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic'
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { useApi } from '@/lib/use-api'
-import { api, AdminUser, AdminBroker, AdminOrder, AdminAuditEntry, AdminStats, AdminRiskSetting, BrokerMeta, FyersHealthResult, BuyerStrategyStatus, BuyerBacktestResult } from '@/lib/api'
+import { api, AdminUser, AdminBroker, AdminOrder, AdminAuditEntry, AdminStats, AdminRiskSetting, BrokerMeta, FyersHealthResult, BuyerStrategyStatus, BuyerBacktestResult, StrategyResearchResponse } from '@/lib/api'
 import { BrokerLogo } from '@/components/broker-logos'
 import { SkeletonBar } from '@/components/ui/skeleton'
 import { TierPill } from '@/components/ui/badge'
@@ -1351,6 +1351,81 @@ function btTime(ts?: string): string {
   return `${Number(m[3])} ${mon} ${m[4]}:${m[5]}`
 }
 
+function StrategyResearchPanel() {
+  const [resp, setResp] = useState<StrategyResearchResponse | null>(null)
+  const [err, setErr] = useState('')
+  const [showAll, setShowAll] = useState(false)
+
+  const load = useCallback(async () => {
+    try { setResp(await api.admin.buyerStrategies.research()); setErr('') }
+    catch (e: unknown) { setErr(e instanceof Error ? e.message : 'Could not load research') }
+  }, [])
+
+  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    if (!resp?.status?.running) return
+    const id = setInterval(load, 5000)
+    return () => clearInterval(id)
+  }, [resp?.status?.running, load])
+
+  const start = async () => {
+    try { await api.admin.buyerStrategies.startResearch(); await load() }
+    catch (e: unknown) { setErr(e instanceof Error ? e.message : 'Could not start research') }
+  }
+
+  const st = resp?.status
+  const rows = resp?.results || []
+  const passed = rows.filter(r => r.passed)
+  const shown = showAll ? rows : passed
+  const pct = (v: number) => `${v > 0 ? '+' : ''}${Number(v).toFixed(1)}%`
+
+  return (
+    <div className="t-panel" style={{ padding: 16, marginBottom: 16 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <h3 style={{ fontSize: 16, margin: 0 }}>Strategy Research</h3>
+        <button className="t-btn t-btn-primary" onClick={start} disabled={!!st?.running}>
+          {st?.running ? `Testing ${st.done} of ${st.total}…` : 'Test all 50 strategies'}
+        </button>
+      </div>
+      <p className="t-sub" style={{ fontSize: 13, margin: '8px 0 0' }}>
+        Each strategy is backtested on the first 40 of the last 60 days, then checked again on the last 20.
+        It passes only if it makes money in both, with a profit factor of 1.2 or more. Option prices are estimates and costs are not deducted.
+      </p>
+      {err && <p style={{ color: 'var(--text-red)', fontSize: 13, margin: '8px 0 0' }}>{err}</p>}
+      {st?.error && <p style={{ color: 'var(--text-red)', fontSize: 13, margin: '8px 0 0' }}>Last run stopped: {st.error}</p>}
+      {rows.length > 0 && (
+        <>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '12px 0 6px', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 13 }}>{passed.length} of {rows.length} passed{resp?.run_id ? ` · run ${resp.run_id}` : ''}</span>
+            <button className="t-btn t-btn-sm" onClick={() => setShowAll(v => !v)}>{showAll ? 'Show passed only' : 'Show all'}</button>
+          </div>
+          <table className="t-table">
+            <thead>
+              <tr>
+                <th>Strategy</th><th>Index</th>
+                <th className="num">Test days: trades / won / return</th>
+                <th className="num">Check days: trades / won / return</th>
+                <th className="num">Check PF</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map(r => (
+                <tr key={r.strategy_id}>
+                  <td>{r.passed ? '✓ ' : ''}{r.strategy_id}</td>
+                  <td>{r.index}</td>
+                  <td className="num">{r.is_trades} / {Number(r.is_win_rate).toFixed(0)}% / <span className={r.is_return_pct > 0 ? 'up' : 'down'}>{pct(r.is_return_pct)}</span></td>
+                  <td className="num">{r.oos_trades} / {Number(r.oos_win_rate).toFixed(0)}% / <span className={r.oos_return_pct > 0 ? 'up' : 'down'}>{pct(r.oos_return_pct)}</span></td>
+                  <td className="num">{Number(r.oos_profit_factor).toFixed(2)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </div>
+  )
+}
+
 function BuyerStrategiesTab() {
   const [refreshKey, setRefreshKey] = useState(0)
   const { data, loading } = useApi<{ strategies: BuyerStrategyStatus[] }>(`/buyer-strategies/status?_=${refreshKey}`)
@@ -1503,6 +1578,8 @@ function BuyerStrategiesTab() {
           )}
         </div>
       )}
+
+      <StrategyResearchPanel />
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
         <p className="t-sub" style={{ fontSize: 14, margin: 0 }}>Active Strategies</p>
