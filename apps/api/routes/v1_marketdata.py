@@ -286,6 +286,8 @@ async def stop_market_feed(current_user: UserProfile = Depends(get_current_user)
     return {"message": "Market feed stopped"}
 
 
+# Fyers refuses NIFTYCONSR, NIFTYOILGAS, NIFTYDIVOP and NIFTYGSEC under these names, so
+# they are left out until their Fyers symbols are known.
 MAJOR_INDICES = [
     {"symbol": "NSE:NIFTY50-INDEX", "name": "NIFTY 50", "type": "index"},
     {"symbol": "NSE:NIFTYBANK-INDEX", "name": "BANK NIFTY", "type": "index"},
@@ -303,10 +305,6 @@ MAJOR_INDICES = [
     {"symbol": "NSE:NIFTYMEDIA-INDEX", "name": "NIFTY MEDIA", "type": "index"},
     {"symbol": "NSE:NIFTYPSUBANK-INDEX", "name": "NIFTY PSU BANK", "type": "index"},
     {"symbol": "NSE:NIFTYPVTBANK-INDEX", "name": "NIFTY PVT BANK", "type": "index"},
-    {"symbol": "NSE:NIFTYCONSR-INDEX", "name": "NIFTY CONSUMER DURABLES", "type": "index"},
-    {"symbol": "NSE:NIFTYOILGAS-INDEX", "name": "NIFTY OIL & GAS", "type": "index"},
-    {"symbol": "NSE:NIFTYDIVOP-INDEX", "name": "NIFTY DIVIDEND OPP", "type": "index"},
-    {"symbol": "NSE:NIFTYGSEC-INDEX", "name": "NIFTY GSEC", "type": "index"},
 ]
 
 MAJOR_STOCKS = [

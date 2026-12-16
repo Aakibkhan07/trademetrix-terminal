@@ -108,3 +108,79 @@ class TestUnsupportedBroker:
         result = await adapter.get_margin_estimate([{"symbol": "NIFTY", "quantity": 65}])
         assert result["supported"] is False
         assert result["broker"] == "fyers"
+
+
+class TestMarginEstimateRoute:
+    """The route used to build a UserStrategy without a name and compile without a spot,
+    so every call ended in a 500."""
+
+    @pytest.mark.asyncio
+    async def test_route_compiles_with_spot_and_returns_estimate(self, monkeypatch):
+        from types import SimpleNamespace
+
+        import application.services.strategy_service as svc
+        import routes.v1_margin_estimate as route
+
+        seen = {}
+
+        class FakeTM:
+            def __init__(self, *a):
+                pass
+
+            async def get_session(self):
+                return {"access_token": "x"}
+
+        fake_adapter = SimpleNamespace(
+            authenticate=AsyncMock(),
+            get_margin_estimate=AsyncMock(side_effect=lambda legs: seen.setdefault("legs", legs) and {
+                "supported": True, "total_margin": 100.0, "span_margin": 80.0, "exposure_margin": 20.0,
+            }),
+        )
+        monkeypatch.setattr(route, "TokenManager", FakeTM)
+        monkeypatch.setattr(route, "create_broker", lambda b: fake_adapter)
+        monkeypatch.setattr(svc, "_resolve_market_data", AsyncMock(return_value=(84600.0, {})))
+        compiled = SimpleNamespace(orders=[SimpleNamespace(
+            symbol="BSE:SENSEX26D1784600CE", quantity=20,
+            side=SimpleNamespace(value="BUY"), order_type=SimpleNamespace(value="MARKET"),
+            product=SimpleNamespace(value="INTRADAY"),
+        )])
+
+        def fake_compile(strategy, spot_price=None, option_chain=None):
+            seen["spot"] = spot_price
+            seen["name"] = strategy.name
+            return compiled
+
+        monkeypatch.setattr(route, "compile_user_strategy", fake_compile)
+
+        req = route.MarginEstimateRequest(index_symbol="SENSEX", legs=[route.EstimateLeg()])
+        out = await route.margin_estimate(req, SimpleNamespace(id="u1"))
+
+        assert out.supported is True
+        assert out.total_margin == 100.0
+        assert seen["spot"] == 84600.0
+        assert seen["name"]
+        assert seen["legs"][0]["symbol"] == "BSE:SENSEX26D1784600CE"
+
+    @pytest.mark.asyncio
+    async def test_route_reports_missing_market_data_instead_of_crashing(self, monkeypatch):
+        from types import SimpleNamespace
+
+        import application.services.strategy_service as svc
+        import routes.v1_margin_estimate as route
+
+        class FakeTM:
+            def __init__(self, *a):
+                pass
+
+            async def get_session(self):
+                return {"access_token": "x"}
+
+        monkeypatch.setattr(route, "TokenManager", FakeTM)
+        monkeypatch.setattr(route, "create_broker", lambda b: SimpleNamespace(authenticate=AsyncMock()))
+        monkeypatch.setattr(svc, "_resolve_market_data", AsyncMock(side_effect=ValueError("No spot price for SENSEX")))
+
+        req = route.MarginEstimateRequest(index_symbol="SENSEX", legs=[route.EstimateLeg()])
+        out = await route.margin_estimate(req, SimpleNamespace(id="u1"))
+
+        assert out.supported is False
+        assert "spot" in out.error
