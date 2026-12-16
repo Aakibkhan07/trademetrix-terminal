@@ -55,7 +55,10 @@ class PositionService:
         if paper_run:
             from portfolio.manager import portfolio_manager
 
-            broker = paper_run.get("broker", "paper")
+            # A PAPER run fills into the paper book whatever broker it names; that
+            # broker only supplies prices. Reading the run's broker here showed the
+            # user's real broker account on a paper screen.
+            broker = "paper"
             try:
                 await portfolio_manager.refresh(user_id, broker)
                 positions = await portfolio_manager.get_positions(user_id, broker)
