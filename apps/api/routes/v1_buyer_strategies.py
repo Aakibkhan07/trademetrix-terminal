@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from application.services.buyer_strategy_service import BuyerStrategyService
-from core.deps import get_current_user
+from core.deps import get_current_user, require_admin
 from core.models import UserProfile
 
 logger = logging.getLogger(__name__)
@@ -130,3 +130,41 @@ async def hero_zero_finder(index: str, current_user: UserProfile = Depends(get_c
             if 5 <= prem < 100:
                 heroes.append({"index": idx, "expiry": expiry, "strike": strike, "cepe": cepe, "premium": round(prem, 2), "spot": spot, "is_expiry": is_expiry, "lots": 10, "qty": 10 * (65 if idx == "NIFTY" else 20 if idx == "SENSEX" else 30), "target": round(prem * 3.5, 2), "sl": round(prem * 0.6, 2)})
     return {"index": idx, "is_expiry": is_expiry, "spot": spot, "expiry": expiry, "heroes": heroes, "count": len(heroes)}
+
+
+@router.post("/research")
+async def start_strategy_research(current_user: UserProfile = Depends(require_admin)):
+    """Starts backtesting every research candidate in the background (admin only)."""
+    import asyncio
+
+    from application.services.strategy_research import research_status, run_research
+
+    if research_status().get("running"):
+        return {"started": False, **research_status()}
+    asyncio.create_task(run_research(current_user.id))
+    await asyncio.sleep(0)
+    return {"started": True, **research_status()}
+
+
+@router.get("/research")
+async def strategy_research_results(current_user: UserProfile = Depends(require_admin)):
+    """Progress of the current run and the latest run's results, best out-of-sample first."""
+    from application.services.strategy_research import research_status
+    from core.db import async_supabase, get_supabase
+
+    status = research_status()
+    latest = await async_supabase(
+        lambda: get_supabase().table("strategy_research_results")
+        .select("run_id").order("created_at", desc=True).limit(1).execute()
+    )
+    run_id = (getattr(latest, "data", None) or [{}])[0].get("run_id")
+    rows: list = []
+    if run_id:
+        res = await async_supabase(
+            lambda: get_supabase().table("strategy_research_results")
+            .select("strategy_id,strategy_key,index,passed,is_trades,is_win_rate,is_return_pct,"
+                    "is_profit_factor,oos_trades,oos_win_rate,oos_return_pct,oos_profit_factor,oos_max_dd_pct")
+            .eq("run_id", run_id).order("oos_return_pct", desc=True).execute()
+        )
+        rows = getattr(res, "data", None) or []
+    return {"status": status, "run_id": run_id, "results": rows}
