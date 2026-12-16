@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -248,6 +248,45 @@ async def test_doubled_restore_is_corrected_and_others_are_left_alone():
         assert position_manager._fifos[doubled].net_quantity == 400
         assert position_manager._positions[doubled].quantity == 400
         assert position_manager._fifos[other].net_quantity == 300
+    finally:
+        position_manager._fifos.clear()
+        position_manager._fifos.update(saved[0])
+        position_manager._positions.clear()
+        position_manager._positions.update(saved[1])
+
+
+@pytest.mark.asyncio
+async def test_doubled_realised_pnl_of_a_closed_position_is_corrected():
+    from execution_engine import pnl_engine, position_manager
+    from execution_engine.fifo import FifoLots
+    from execution_engine.persistence import reconcile_paper_positions
+    from execution_engine.positions import EnginePosition
+
+    ce = "u1:paper:BSE:SENSEX26D1784800CE"
+    pe = "u1:paper:BSE:SENSEX26D1784800PE"
+    saved = (dict(position_manager._fifos), dict(position_manager._positions))
+    try:
+        for key, sym, pnl in ((ce, "BSE:SENSEX26D1784800CE", -7136.0), (pe, "BSE:SENSEX26D1784800PE", 115536.0)):
+            position_manager._fifos[key] = FifoLots()
+            position_manager._positions[key] = EnginePosition(
+                user_id="u1", broker="paper", symbol=sym, realised_pnl=pnl)
+
+        rows = [
+            _fill("c1", side="SELL", price=63.49, symbol="BSE:SENSEX26D1784800CE"),
+            _fill("c2", side="BUY", price=72.41, symbol="BSE:SENSEX26D1784800CE"),
+            _fill("p1", side="BUY", price=891.19),
+            _fill("p2", side="SELL", price=1180.03),
+        ]
+        q = AsyncMock(return_value=rows)
+        recompute = MagicMock()
+        with patch("core.safe_query.async_safe_execute", q), patch("core.db.get_supabase"), \
+                patch.object(pnl_engine, "recompute", recompute):
+            corrected = await reconcile_paper_positions()
+
+        assert corrected == 1
+        assert position_manager._positions[ce].realised_pnl == -3568.0
+        assert position_manager._positions[pe].realised_pnl == 115536.0
+        recompute.assert_called_once_with("u1", "paper")
     finally:
         position_manager._fifos.clear()
         position_manager._fifos.update(saved[0])
