@@ -124,3 +124,13 @@ async def test_mirror_lookup_reads_active_assignments():
     client.table.assert_called_with("strategy_assignments")
     table.select.return_value.eq.assert_called_with("strategy_key", "B1-momentum")
     assert users == [U1, U2]
+
+
+def test_backtest_uses_the_live_settings():
+    from application.services.buyer_strategy_service import live_settings_for
+
+    hz = live_settings_for("hero_zero", "sensex")
+    assert hz["sl_pct"] == 40.0 and hz["rr_target"] == 3.5
+    assert "strategy_id" not in hz and "backtest_mode" not in hz
+    assert live_settings_for("trend_rider_buyer", "NIFTY")["sl_pct"] == 10.0
+    assert live_settings_for("no_such", "NIFTY") == {}
