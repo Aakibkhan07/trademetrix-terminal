@@ -45,11 +45,11 @@ function DashboardInner() {
 
   if (!isAdmin) return <NotAuthorized />
 
-  const tabTitle = tab === 'dashboard' ? 'Dashboard'
+  const tabTitle = tab === 'dashboard' ? 'Admin Panel'
     : tab === 'users' ? 'Users'
     : tab === 'brokers' ? 'Brokers'
-    : tab === 'trades' ? 'Trades'
-    : tab === 'positions-book' ? 'Positions & Orders'
+    : tab === 'trades' ? 'Trades & Positions'
+    : tab === 'positions-book' ? 'Trades & Positions'
     : tab === 'audit' ? 'Audit Log'
     : tab === 'risk' ? 'Risk'
     : tab === 'strategies' ? 'Strategies'

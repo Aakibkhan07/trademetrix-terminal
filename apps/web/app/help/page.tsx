@@ -1,19 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { useToast } from '@/lib/use-toast'
 import { EmptyState } from '@/components/empty-state'
-import { ErrorMessage } from '@/components/error-message'
-import { SkeletonGrid } from '@/components/skeleton'
-
-const CATEGORIES = [
-  { title: 'Getting Started', icon: '🚀', desc: 'New to TradeMetrix? Start here.', color: 'var(--cyan)' },
-  { title: 'Trading', icon: '📊', desc: 'Orders, executions, and live trading.', color: 'var(--violet)' },
-  { title: 'Brokers', icon: '🏦', desc: 'Connect and manage your brokers.', color: 'var(--amber)' },
-  { title: 'Strategies', icon: '⚙️', desc: 'Build, test, and deploy strategies.', color: 'var(--green)' },
-  { title: 'Billing', icon: '💳', desc: 'Plans, payments, and invoices.', color: 'var(--pink)' },
-  { title: 'Account', icon: '👤', desc: 'Profile, security, and preferences.', color: 'var(--orange)' },
-]
 
 const FAQS = [
   { q: 'How do I connect my broker?', a: 'Navigate to the Brokers page, select your broker, and follow the OAuth or API key setup flow. Your credentials are encrypted at rest.' },
@@ -26,23 +14,7 @@ const FAQS = [
   { q: 'Is my API key secure?', a: 'Yes. API keys are encrypted at rest using AES-256 and are never logged or exposed to other users. We follow industry-standard security practices.' },
 ]
 
-const VIDEOS = [
-  { title: 'Setting Up Your First Strategy', duration: '4:32', icon: '▶️' },
-  { title: 'Connecting a Broker', duration: '3:15', icon: '▶️' },
-  { title: 'Using the Kill Switch', duration: '2:08', icon: '▶️' },
-  { title: 'Backtesting Your Strategy', duration: '5:47', icon: '▶️' },
-  { title: 'Understanding Risk Metrics', duration: '6:01', icon: '▶️' },
-]
-
-const DOCS_LINKS = [
-  { title: 'API Reference', desc: 'Full API documentation for developers' },
-  { title: 'Strategy SDK', desc: 'Build custom strategies with our SDK' },
-  { title: 'Webhook Guide', desc: 'Integrate with external systems via webhooks' },
-  { title: 'Data Feeds', desc: 'Available market data feeds and schemas' },
-]
-
 export default function HelpPage() {
-  const { toast } = useToast()
   const [search, setSearch] = useState('')
   const [openFaq, setOpenFaq] = useState<number | null>(null)
 
@@ -50,12 +22,6 @@ export default function HelpPage() {
     f =>
       f.q.toLowerCase().includes(search.toLowerCase()) ||
       f.a.toLowerCase().includes(search.toLowerCase())
-  )
-
-  const filteredCategories = CATEGORIES.filter(
-    c =>
-      c.title.toLowerCase().includes(search.toLowerCase()) ||
-      c.desc.toLowerCase().includes(search.toLowerCase())
   )
 
   return (
@@ -113,44 +79,17 @@ export default function HelpPage() {
         </div>
       </div>
 
-      {/* Categories */}
-      <div className="t-grid-auto" style={{ gap: 12 }}>
-        {filteredCategories.length > 0 ? (
-          filteredCategories.map(cat => (
-            <div
-              key={cat.title}
-              className="t-panel"
-              style={{ cursor: 'pointer', transition: 'border-color .15s' }}
-              onClick={() => toast('info', `${cat.title} help section coming soon`)}
-            >
-              <div className="t-panel-body" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                <div
-                  style={{
-                    width: 40, height: 40, borderRadius: 10,
-                    background: `${cat.color}20`, display: 'flex',
-                    alignItems: 'center', justifyContent: 'center', fontSize: 22,
-                  }}
-                >
-                  {cat.icon}
-                </div>
-                <div>
-                  <div style={{ fontSize: 17, fontWeight: 700 }}>{cat.title}</div>
-                  <div className="t-faint" style={{ fontSize: 13 }}>{cat.desc}</div>
-                </div>
-              </div>
-            </div>
-          ))
-        ) : (
-          <EmptyState title="No results found" description="Try a different search term." />
-        )}
-      </div>
-
       {/* FAQ */}
       <div className="t-panel" style={{ padding: 0 }}>
         <div className="t-panel-header">
           <h3 className="t-panel-title">Frequently Asked Questions</h3>
         </div>
         <div className="t-panel-body" style={{ padding: 0 }}>
+          {filteredFaqs.length === 0 && (
+            <div style={{ padding: 20 }}>
+              <EmptyState title="No results found" description="Try a different search term." />
+            </div>
+          )}
           {filteredFaqs.map((faq, i) => (
             <div key={i} style={{ borderBottom: i < filteredFaqs.length - 1 ? '1px solid var(--border)' : 'none' }}>
               <button
@@ -180,62 +119,6 @@ export default function HelpPage() {
         </div>
       </div>
 
-      {/* Video Tutorials */}
-      <div className="t-panel" style={{ padding: 0 }}>
-        <div className="t-panel-header">
-          <h3 className="t-panel-title">Video Tutorials</h3>
-          <span className="t-badge t-badge-sub">{VIDEOS.length} videos</span>
-        </div>
-        <div className="t-panel-body">
-          <div className="t-grid-auto" style={{ gap: 10 }}>
-            {VIDEOS.map(video => (
-              <div
-                key={video.title}
-                className="t-panel"
-                style={{ cursor: 'pointer', padding: '12px 14px', background: 'var(--panel-2)' }}
-                onClick={() => toast('info', `Video: ${video.title}`)}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <div style={{
-                    width: 36, height: 36, borderRadius: 8,
-                    background: 'var(--gradient-primary)', display: 'flex',
-                    alignItems: 'center', justifyContent: 'center', fontSize: 17,
-                  }}>
-                    {video.icon}
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 14, fontWeight: 600 }}>{video.title}</div>
-                    <div className="t-faint" style={{ fontSize: 12 }}>{video.duration}</div>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Documentation */}
-      <div className="t-panel" style={{ padding: 0 }}>
-        <div className="t-panel-header">
-          <h3 className="t-panel-title">Documentation</h3>
-        </div>
-        <div className="t-panel-body">
-          <div className="t-grid-2" style={{ gap: 10 }}>
-            {DOCS_LINKS.map(doc => (
-              <div
-                key={doc.title}
-                className="t-panel"
-                style={{ cursor: 'pointer', padding: '12px 14px', background: 'var(--panel-2)' }}
-                onClick={() => toast('info', `Opening ${doc.title} docs`)}
-              >
-                <div style={{ fontSize: 16, fontWeight: 600 }}>{doc.title}</div>
-                <div className="t-faint" style={{ fontSize: 13, marginTop: 2 }}>{doc.desc}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
       {/* Contact Support */}
       <div className="t-panel" style={{ padding: 0, textAlign: 'center' }}>
         <div className="t-panel-body" style={{ padding: '28px 20px' }}>
@@ -243,9 +126,9 @@ export default function HelpPage() {
           <p className="t-faint" style={{ fontSize: 14, margin: '0 0 16px' }}>
             Our support team is here to help you.
           </p>
-          <button className="t-btn t-btn-primary" onClick={() => toast('success', 'Support ticket opened')}>
+          <a href="/feedback" className="t-btn t-btn-primary" style={{ textDecoration: 'none' }}>
             Contact Support
-          </button>
+          </a>
         </div>
       </div>
     </div>

@@ -256,10 +256,6 @@ export default function BrokersPage() {
     b => !connectedBrokers.some(c => c.broker === b) && hasExecutionAdapter(metadataMap[b])
       && isAuthVerified(metadataMap[b])
   )
-  const placeholderBrokers = Object.keys(metadataMap).filter(
-    b => !connectedBrokers.some(c => c.broker === b)
-      && (!hasExecutionAdapter(metadataMap[b]) || !isAuthVerified(metadataMap[b]))
-  )
 
   const stats = {
     connected: connectedBrokers.length,
@@ -445,22 +441,6 @@ export default function BrokersPage() {
                 </div>
               )
             })}
-          </div>
-        </>
-      )}
-
-      {/* Placeholder brokers */}
-      {placeholderBrokers.length > 0 && (
-        <>
-          <h2 className="t-panel-title" style={{ fontSize: 18, marginBottom: 8 }}>
-            Coming Soon
-          </h2>
-          <div style={{ padding: 12, background: 'rgba(255,255,255,0.02)', border: '1px dashed var(--border)', borderRadius: 8, marginBottom: 20 }}>
-            <p className="t-faint" style={{ fontSize: 13, margin: 0 }}>
-              {placeholderBrokers.length} broker{placeholderBrokers.length > 1 ? 's' : ''} registered but not yet available for live trading:
-              {' '}<span style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{placeholderBrokers.map(b => displayName(b)).join(', ')}</span>.
-              Check back for updates.
-            </p>
           </div>
         </>
       )}

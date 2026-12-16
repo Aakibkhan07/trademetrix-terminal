@@ -91,7 +91,6 @@ export default function LivePage() {
           <Chip label="Market" ok={conn.isMarketOpen} text={conn.isMarketOpen ? 'OPEN' : 'CLOSED'} />
           <Chip label="Stream" ok={conn.sseConnected} text={conn.sseConnected ? 'live' : 'reconnecting'} />
           <Chip label="Online" ok={!conn.isOffline} text={conn.isOffline ? 'offline' : 'online'} />
-          <Link href="/workspace" style={{ color: 'var(--text-sub)', textDecoration: 'none' }}>Workspace</Link>
           <span className="t-faint" style={{ fontSize: 12 }}>{user?.full_name || user?.email || ''}</span>
         </nav>
       </header>

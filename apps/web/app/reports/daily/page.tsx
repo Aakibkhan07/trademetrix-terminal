@@ -112,7 +112,6 @@ export default function DailyReportPage() {
           <li>Audit trail is the `audit_log` table — each trade, kill-switch, broadcast is logged.</li>
         </ol>
         <div style={{ marginTop: 12, display: 'flex', gap: 8 }}>
-          <a href="/journal" className="t-btn t-btn-sm" style={{ textDecoration: 'none' }}>Open Journal →</a>
           <a href="/live" className="t-btn t-btn-sm t-btn-primary" style={{ textDecoration: 'none' }}>Go Live</a>
         </div>
       </div>

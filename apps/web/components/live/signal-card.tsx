@@ -61,7 +61,7 @@ export function SignalCard({ signal }: { signal: LiveSignal }) {
 
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
         <button type="button" className="t-btn t-btn-sm t-btn-primary" style={{ fontSize: 13, flex: 1 }} onClick={trade}>Trade</button>
-        <button type="button" className="t-btn t-btn-sm" style={{ fontSize: 13, flex: 1 }} onClick={() => router.push(`/workspace?sym=${encodeURIComponent(signal.symbol)}`)}>Analyze</button>
+        <button type="button" className="t-btn t-btn-sm" style={{ fontSize: 13, flex: 1 }} onClick={() => router.push('/trade')}>Analyze</button>
         <div style={{ position: 'relative' }}>
           <button type="button" aria-label="More actions" className="t-btn t-btn-sm t-btn-ghost" style={{ fontSize: 14, padding: '2px 8px' }} onClick={() => setMenuOpen(o => !o)}>⋯</button>
           {menuOpen && (
