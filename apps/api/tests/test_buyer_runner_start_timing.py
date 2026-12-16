@@ -74,3 +74,58 @@ def test_hero_zero_symbol_still_wins_and_defaults_to_nifty():
     assert HeroZero({"symbol": "BANKNIFTY", "index": "SENSEX"}).bc.index == "BANKNIFTY"
     assert HeroZero({}).bc.index == "NIFTY"
     assert HeroZero(None).bc.index == "NIFTY"
+
+
+def test_feed_keys_use_the_broker_spot_symbol():
+    assert runner_mod._feed_keys("NIFTY") == ("NSE:NIFTY50-INDEX", "NIFTY")
+    assert runner_mod._feed_keys("SENSEX") == ("BSE:SENSEX-INDEX", "SENSEX")
+    assert runner_mod._feed_keys("NSE:NIFTY50-INDEX") == ("NSE:NIFTY50-INDEX",)
+
+
+@pytest.mark.asyncio
+async def test_feed_loop_receives_ticks_published_under_the_spot_symbol():
+    import asyncio
+    from datetime import UTC
+    from datetime import datetime as real_dt
+
+    from core.models import Exchange, Tick
+    from market.data_socket import SharedDataSocket
+
+    seen: list[str] = []
+
+    class _Strategy:
+        def __init__(self, cfg):
+            pass
+
+        async def on_start(self):
+            return None
+
+        async def on_candle(self, candle):
+            return None
+
+        async def on_stop(self):
+            return None
+
+    class _Agg:
+        def __init__(self, symbol, interval):
+            pass
+
+        def add_tick(self, tick):
+            seen.append(tick.symbol)
+            return None
+
+    socket = SharedDataSocket()
+    with patch.object(runner_mod, "get_strategy", return_value=_Strategy), \
+         patch.object(runner_mod, "CandleAggregator", _Agg), \
+         patch.object(runner_mod, "shared_socket", socket):
+        task = asyncio.create_task(
+            BuyerStrategyRunner()._feed_loop("HZ-sensex", {"strategy_key": "hero_zero"}, "SENSEX")
+        )
+        await asyncio.sleep(0.05)
+        tick = Tick(symbol="BSE:SENSEX-INDEX", exchange=Exchange.BSE, last_price=81000.0,
+                    timestamp=real_dt.now(UTC), broker="fyers")
+        await socket.broadcast_tick(tick)
+        await asyncio.sleep(0.05)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert seen == ["BSE:SENSEX-INDEX"]
