@@ -139,6 +139,22 @@ jobs:
           version: latest
       - name: Start Redis
         run: docker run -d --name redis -p 6379:6379 redis:7-alpine
+      - name: Give migrations unique versions (CI copy only)
+        # The Supabase CLI takes the text before the first "_" as a migration's version,
+        # and this repo names files YYYYMMDD_NNNNN_name.sql, so every migration from the
+        # same day shared one version and `supabase start` failed with a duplicate key on
+        # schema_migrations. Renumber the checkout only, keeping the order; the files in
+        # the repo and any database that already applied them are untouched.
+        run: |
+          cd supabase/migrations
+          i=0
+          for f in $(ls *.sql | sort); do
+            i=$((i+1))
+            date="${f:0:8}"
+            rest="${f#*_}"
+            mv "$f" "$(printf '%s%04d_%s' "$date" "$i" "$rest")"
+          done
+          ls
       - name: Start Supabase
         run: |
           cd supabase
