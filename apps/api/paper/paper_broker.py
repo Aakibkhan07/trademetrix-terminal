@@ -530,14 +530,27 @@ class PaperBroker:
         self._publish_event("PaperPositionUpdated", order, fill.order_id)
 
     def _update_account(self, order: NormalizedOrder, fill: PaperFill) -> None:
-        gross = fill.filled_quantity * fill.filled_price
-        if order.side == OrderSide.SELL:
-            self._account.available_margin += gross
-        else:
-            self._account.used_margin += gross
-        self._account.available_margin = self._account.total_margin - self._account.used_margin
+        """Recompute the account from the open positions after a fill.
+
+        Margin used is the cost of what is still open (quantity times entry price), so closing
+        a position releases it. This used to add every BUY fill's gross to ``used_margin`` and
+        never take it back: two option round trips left 3.85 lakh "used" on a flat book, and a
+        few more trades would have been rejected for margin. Realised P&L is added to what is
+        available, so a profit can be traded and a loss reduces buying power.
+        """
+        used = 0.0
+        for p in self._positions.values():
+            if p.quantity > 0:
+                used += p.quantity * p.average_buy_price
+            elif p.quantity < 0:
+                used += -p.quantity * p.average_sell_price
+        realised = sum(p.realised_pnl for p in self._positions.values())
+        self._account.used_margin = round(used, 2)
+        self._account.available_margin = round(self._account.total_margin + realised - used, 2)
         self._account.m2m_unrealised = sum(p.unrealised_pnl for p in self._positions.values())
-        self._account.current_value = self._account.total_margin + self._account.m2m_unrealised
+        self._account.current_value = round(
+            self._account.total_margin + realised + self._account.m2m_unrealised, 2
+        )
 
     def _opening_quantity(self, order: NormalizedOrder) -> int:
         """How much of ``order`` opens or adds to exposure, rather than closing a holding.
