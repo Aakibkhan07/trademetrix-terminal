@@ -155,7 +155,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     if (!user) return
     let alive = true
     const load = () => tracker.notifications()
-      .then(r => { if (alive) { setNotifs(r.items.slice(0, 5)); setUnread(r.unread) } })
+      .then(r => {
+        if (!alive) return
+        // Opening the bell marks every note read, so show every unread one (not just
+        // the newest five); otherwise older unread notes would be cleared unseen.
+        const unreadItems = r.items.filter(n => !n.read_at)
+        setNotifs(unreadItems.length > 5 ? unreadItems : r.items.slice(0, 5))
+        setUnread(r.unread)
+      })
       .catch(() => {})
     load()
     const id = setInterval(load, 60_000)

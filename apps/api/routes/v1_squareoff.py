@@ -16,7 +16,7 @@ service = SquareoffService()
 
 class SquareoffConfigRequest(BaseModel):
     enabled: bool = True
-    time: str = "15:15"
+    time: str = "15:20"
     days: list[int] = [0, 1, 2, 3, 4]
 
 
