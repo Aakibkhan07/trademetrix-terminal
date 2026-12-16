@@ -55,3 +55,15 @@ def test_parse_instrument_still_reads_monthly_and_futures() -> None:
     assert FyersAdapter._parse_instrument("NSE:NIFTY26DEC26000PE")["instrument_type"] == InstrumentType.OPT
     assert FyersAdapter._parse_instrument("NSE:NIFTY26DECFUT")["instrument_type"] == InstrumentType.FUT
     assert FyersAdapter._parse_instrument("NSE:SBIN-EQ")["instrument_type"] == InstrumentType.EQ
+
+
+@pytest.mark.asyncio
+async def test_history_is_a_get_with_query_params() -> None:
+    a = _adapter([[OPEN_TS, 100, 101, 99, 100.5, 1000]])
+    await a.get_historical("NSE:NIFTY50-INDEX", "5", "1", "2")
+    call = a._http.request.await_args
+    assert call.args[0] == "GET"
+    assert call.args[1].endswith("/data/history")
+    p = call.kwargs["params"]
+    assert p["symbol"] == "NSE:NIFTY50-INDEX" and p["resolution"] == "5" and p["cont_flag"] == "1"
+    assert "json_body" not in call.kwargs

@@ -536,18 +536,19 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
         else:
             params["range_from"] = start or str(now_ts - 86400 * 60)
             params["range_to"] = end or str(now_ts)
-        history_urls = [
-            f"{self._data_url}/history",
-            f"{self._base_url}/history",
-            "https://api-t1.fyers.in/api/v3/history",
-        ]
+        # Fyers v3 serves history as GET /data/history with query parameters (that is what
+        # its own SDK sends). The old code POSTed a JSON body to three URLs; Fyers' firewall
+        # answered each with an HTML 403, so every chart and warm-up waited on three failed
+        # calls before the SDK fallback.
+        params["cont_flag"] = "1"
+        history_urls = [f"{self._data_url}/history"]
         candles = []
         for url in history_urls:
             try:
                 resp = await self._http.request(
-                    "POST",
+                    "GET",
                     url,
-                    json_body=params,
+                    params=params,
                     cache_ttl=0.0,
                     dedup=False,
                     retries=1,
