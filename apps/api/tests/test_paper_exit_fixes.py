@@ -253,3 +253,18 @@ async def test_doubled_restore_is_corrected_and_others_are_left_alone():
         position_manager._fifos.update(saved[0])
         position_manager._positions.clear()
         position_manager._positions.update(saved[1])
+
+
+def test_order_total_value_is_derived_from_the_fill():
+    from core.models import Exchange, NormalizedOrder, OrderSide, OrderType, ProductType
+
+    o = NormalizedOrder(
+        symbol="BSE:SENSEX26D1784800PE", exchange=Exchange.BSE, side=OrderSide.SELL,
+        order_type=OrderType.MARKET, product=ProductType.INTRADAY, quantity=400,
+    )
+    assert o.model_dump(mode="json")["total_value"] == 0
+    o.filled_quantity = 400
+    o.average_price = 1180.03
+    assert o.model_dump(mode="json")["total_value"] == 472012.0
+    o.total_value = 5.0
+    assert o.model_dump(mode="json")["total_value"] == 5.0
