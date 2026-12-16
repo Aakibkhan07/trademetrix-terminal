@@ -147,6 +147,9 @@ class BuyerBase(BaseStrategy):
         self._backtest_trades: list[dict] = []
         self._backtest_equity: list[dict] = []
         self._backtest_capital = self.bc.backtest_initial_capital
+        #: Set by the backtest engine: prices options from the replayed index and VIX
+        #: instead of today's live option chain. See strategies/backtest_pricing.py.
+        self._bt_instr = None
         self._five_buffer: list[Candle] = []
         self._last_rr: float = 3.0
 
@@ -168,8 +171,8 @@ class BuyerBase(BaseStrategy):
         return False
 
     async def on_start(self) -> None:
-        self.lot_size = instrument_service.lot_size(self.bc.index)
-        self.step = instrument_service.strike_step(self.bc.index)
+        self.lot_size = self._instr.lot_size(self.bc.index)
+        self.step = self._instr.strike_step(self.bc.index)
         if not self.lot_size:
             # No authoritative lot size for this underlying, so every quantity this
             # strategy could produce would be a guess at a contract size. Stay out of
@@ -240,11 +243,18 @@ class BuyerBase(BaseStrategy):
             self.phase = Phase.BUILDING_OR
         logger.info("%s: new session %s", self.bc.strategy_id or self.name, day)
 
+    @property
+    def _instr(self):
+        """Instrument lookups: the live service, or the backtest pricer while replaying."""
+        return self._bt_instr if self._bt_instr is not None else instrument_service
+
     async def on_candle(self, candle: Candle) -> Optional[SignalResult]:
         self._roll_day_if_needed(candle)
         # Backtest trades are stamped with the candle's market time. They used the wall
         # clock, so every trade in a report showed the moment the backtest was run.
         self._bt_candle_ts = _candle_ist_datetime(candle)
+        if self._bt_instr is not None:
+            self._bt_instr.set_clock(self._bt_candle_ts, float(candle.close))
         interval = getattr(candle, "interval", "") or ""
         if self.bc.use_5m_execution and interval == "5m":
             if self.phase == Phase.IN_TRADE:
@@ -277,7 +287,7 @@ class BuyerBase(BaseStrategy):
     # ---------- shared helpers ----------
 
     async def _check_iv_gate(self) -> bool:
-        pct = instrument_service.iv_percentile(self.bc.index)
+        pct = self._instr.iv_percentile(self.bc.index)
         if pct is not None and pct > 85:
             logger.info("IV gate skip for %s: percentile=%.1f", self.bc.strategy_id, pct)
             return True
@@ -294,15 +304,15 @@ class BuyerBase(BaseStrategy):
 
     async def _resolve_strike_by_delta(self, spot: float, cepe: str) -> float:
         target = self.bc.target_delta if cepe == "CE" else -self.bc.target_delta
-        strikes = await instrument_service.strikes(self.bc.index)
+        strikes = await self._instr.strikes(self.bc.index)
         if not strikes:
             atm = round(spot / self.step) * self.step
             offset = self.bc.itm_offset_steps * self.step
             return (atm - offset) if cepe == "CE" else (atm + offset)
-        expiry = await instrument_service.nearest_weekly_expiry(self.bc.index)
-        days = await instrument_service.days_to_expiry(self.bc.index, expiry)
+        expiry = await self._instr.nearest_weekly_expiry(self.bc.index)
+        days = await self._instr.days_to_expiry(self.bc.index, expiry)
         T = max(days, 1) / 365.0
-        sigma = instrument_service.iv_percentile(self.bc.index)
+        sigma = self._instr.iv_percentile(self.bc.index)
         sigma = (sigma / 100.0) if sigma else 0.25
         r = 0.1
         best_strike = strikes[0]
@@ -316,10 +326,10 @@ class BuyerBase(BaseStrategy):
         return best_strike
 
     async def _resolve_expiry(self) -> str:
-        return await instrument_service.nearest_weekly_expiry(self.bc.index)
+        return await self._instr.nearest_weekly_expiry(self.bc.index)
 
     def _build_symbol(self, expiry: str, strike: float, cepe: str) -> str:
-        return instrument_service.option_symbol(self.bc.index, expiry, strike, cepe)
+        return self._instr.option_symbol(self.bc.index, expiry, strike, cepe)
 
     def _premium_size(
         self, entry_premium: float, sl_premium: float, lot_size: int | None,
@@ -570,7 +580,7 @@ class BuyerBase(BaseStrategy):
         # on expiry cycles, so yesterday's number can be wrong today and a restored one
         # would silently size today's position against it. The cache is only a fallback
         # for when the master cannot be reached.
-        self.lot_size = instrument_service.lot_size(self.bc.index) or cached_lot
+        self.lot_size = self._instr.lot_size(self.bc.index) or cached_lot
         self.step = s.get("step", 0)
         self.pos = s.get("pos")
         if self.pos and self.pos.get("entry_ts"):

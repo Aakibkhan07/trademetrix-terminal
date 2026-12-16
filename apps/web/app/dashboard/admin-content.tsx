@@ -1467,6 +1467,12 @@ function BuyerStrategiesTab() {
               {bt.total_pnl >= 0 ? '+' : ''}{bt.total_pnl.toFixed(2)}
             </span>{' '}({bt.return_pct}%), {bt.candles_analyzed} candles. Times are IST.
           </p>
+          {bt.pricing === 'estimated' && (
+            <p style={{ fontSize: 12, margin: '0 0 10px', color: 'var(--text-faint)' }}>
+              Option prices are estimates (Black-Scholes from the index move and{' '}
+              {bt.iv_source === 'india_vix' ? "the previous day's India VIX" : 'a fixed 13% volatility'}), not traded prices.
+            </p>
+          )}
           {bt.trades.filter(t => t.side === 'BUY').length > 0 && (
             <div style={{ overflowX: 'auto' }}>
               <table className="t-table" style={{ fontSize: 12, width: '100%', borderCollapse: 'collapse' }}>

@@ -65,7 +65,7 @@ class LongStraddle(BuyerBase):
         return await super().on_candle(candle)
 
     async def _check_entry(self, bar: Candle) -> None:
-        pct = instrument_service.iv_percentile(self.bc.index)
+        pct = self._instr.iv_percentile(self.bc.index)
         if pct is not None and pct > 70:
             logger.info("IV gate skip straddle: percentile=%.1f", pct)
             return
@@ -74,10 +74,10 @@ class LongStraddle(BuyerBase):
         spot = bar.close
         atm = round(spot / self.step) * self.step
         offset = 0
-        symbol_ce = instrument_service.option_symbol(self.bc.index, expiry, atm, "CE")
-        symbol_pe = instrument_service.option_symbol(self.bc.index, expiry, atm, "PE")
-        p_ce = await instrument_service.option_ltp(self.bc.index, expiry, atm, "CE")
-        p_pe = await instrument_service.option_ltp(self.bc.index, expiry, atm, "PE")
+        symbol_ce = self._instr.option_symbol(self.bc.index, expiry, atm, "CE")
+        symbol_pe = self._instr.option_symbol(self.bc.index, expiry, atm, "PE")
+        p_ce = await self._instr.option_ltp(self.bc.index, expiry, atm, "CE")
+        p_pe = await self._instr.option_ltp(self.bc.index, expiry, atm, "PE")
         combined = p_ce + p_pe
         if combined <= 0:
             return
@@ -132,8 +132,8 @@ class LongStraddle(BuyerBase):
         if not self.pos_ce or not self.pos_pe:
             return
 
-        p_ce = await instrument_service.option_ltp(self.bc.index, self.pos_ce["expiry"], self.pos_ce["strike"], "CE")
-        p_pe = await instrument_service.option_ltp(self.bc.index, self.pos_pe["expiry"], self.pos_pe["strike"], "PE")
+        p_ce = await self._instr.option_ltp(self.bc.index, self.pos_ce["expiry"], self.pos_ce["strike"], "CE")
+        p_pe = await self._instr.option_ltp(self.bc.index, self.pos_pe["expiry"], self.pos_pe["strike"], "PE")
         combined = p_ce + p_pe
         self._current_premium = combined
         self._current_premium_ce = p_ce

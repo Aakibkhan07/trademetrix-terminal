@@ -187,6 +187,8 @@ export interface BuyerBacktestResult {
   losing_trades: number
   win_rate: number
   candles_analyzed: number
+  pricing?: string
+  iv_source?: string
   trades: BuyerBacktestTrade[]
 }
 
