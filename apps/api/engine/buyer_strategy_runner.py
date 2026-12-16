@@ -104,17 +104,22 @@ AUTO_CONFIGS: dict[str, dict] = {
     "HZ-sensex": _cfg("HZ-sensex", "hero_zero", "SENSEX", sl_pct=40.0, rr_target=3.5),
 }
 
-#: Strategies that copy to assigned users, in the order a plan unlocks them. A plan
-#: that allows N strategies gets the first N (Monthly 2, Quarterly 4, Half-Yearly 8).
+#: Strategies that copy to assigned users, best first, in the order a plan unlocks
+#: them (Monthly 2, Quarterly 4, Half-Yearly and up all). Ranked by the 60-day 5m
+#: backtest of Dec 16 2026 (estimated premiums, no costs): trend SENSEX 63% won
+#: +44%, momentum SENSEX +21%, trend NIFTY +18%, straddle SENSEX +10%, straddle
+#: NIFTY +4%. Hero Zero is unranked until its backtest runs on the fixed clock.
+#: Momentum NIFTY lost 7.7% and is last: it keeps running for the admin's record
+#: but is not assigned to customers.
 PLAN_STRATEGY_ORDER: tuple[str, ...] = (
-    "B1-momentum",
-    "B2-trend-rider",
-    "B1-momentum-sensex",
     "B2-trend-rider-sensex",
+    "B1-momentum-sensex",
+    "B2-trend-rider",
+    "B3-straddle-sensex",
+    "B3-straddle",
     "HZ-nifty",
     "HZ-sensex",
-    "B3-straddle",
-    "B3-straddle-sensex",
+    "B1-momentum",
 )
 
 

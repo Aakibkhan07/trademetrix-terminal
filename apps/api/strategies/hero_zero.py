@@ -8,7 +8,7 @@ from core.constants import STRIKE_INTERVALS, get_weekly_expiry
 from core.models import Candle, Exchange, NormalizedOrder, OrderSide, OrderType, ProductType
 from market.instrument_service import instrument_service
 from strategies.base import SignalResult
-from strategies.buyer_base import BuyerBase, Phase, candle_ist_time
+from strategies.buyer_base import BuyerBase, Phase, _candle_ist_datetime, candle_ist_time
 logger = logging.getLogger(__name__)
 IST = timezone(timedelta(hours=5, minutes=30))
 EXPIRY_WEEKDAY = {"NIFTY": 1, "BANKNIFTY": 3, "FINNIFTY": 1, "SENSEX": 3, "MIDCPNIFTY": 3}
@@ -32,12 +32,17 @@ class HeroZero(BuyerBase):
         self._is_expiry = self._check_expiry_day()
         if self._is_expiry:
             logger.info("HeroZero %s: EXPIRY DAY active", self.bc.strategy_id)
-    def _check_expiry_day(self) -> bool:
-        now = datetime.now(IST)
+    def _check_expiry_day(self, day: date | None = None) -> bool:
+        """True on the index's weekly expiry weekday, for ``day`` (default today, IST)."""
+        d = day or datetime.now(IST).date()
         wd = EXPIRY_WEEKDAY.get(self.bc.index.upper(), 3)
-        return now.weekday() == wd
+        return d.weekday() == wd
     async def _on_15m(self, candle: Candle) -> Optional[SignalResult]:
         t = candle_ist_time(candle)
+        # Expiry is judged by the candle's own date. It was set once from the wall
+        # clock in on_start, so a backtest never saw an expiry day (0 trades) and a
+        # process running across midnight kept yesterday's answer.
+        self._is_expiry = self._check_expiry_day(_candle_ist_datetime(candle).date())
         if await self._is_kill_switched():
             return await self._handle_signal("kill_switch")
         if t >= self.bc.square_off:
@@ -76,8 +81,9 @@ class HeroZero(BuyerBase):
     async def _check_entry(self, bar: Candle) -> None:
         if self.trades_today >= self.bc.max_trades_per_day:
             return
-        now = datetime.now(IST)
-        if not (9 <= now.hour <= 11):
+        # Entries only in the morning session, by the candle's time (09:00 to 11:59 IST);
+        # the wall clock made every backtest candle fall outside the window.
+        if not (9 <= candle_ist_time(bar).hour <= 11):
             return
         expiry = await self._resolve_expiry()
         spot = bar.close
