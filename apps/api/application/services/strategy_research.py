@@ -74,6 +74,18 @@ def research_grid() -> list[dict[str, Any]]:
     return grid
 
 
+def live_candidates() -> list[dict[str, Any]]:
+    """The strategies already running in paper, so they face the same test as the new ones."""
+    from engine.buyer_strategy_runner import AUTO_CONFIGS
+
+    skip = {"strategy_id", "strategy_key", "index", "user_id", "backtest_mode"}
+    return [
+        {"strategy_id": f"LIVE-{sid}", "strategy_key": cfg["strategy_key"], "index": cfg.get("index", "NIFTY"),
+         "params": {k: v for k, v in cfg.items() if k not in skip}}
+        for sid, cfg in AUTO_CONFIGS.items()
+    ]
+
+
 def _metrics(res: dict) -> dict[str, float]:
     trades = [t for t in res.get("trades", []) if t.get("side") == "BUY"]
     wins = sum(float(t.get("pnl") or 0) for t in trades if (t.get("pnl") or 0) > 0)
@@ -138,7 +150,7 @@ async def run_research(user_id: str) -> str:
     from engine.backtest import fetch_historical_data
 
     run_id = datetime.utcnow().strftime("%Y%m%d%H%M") + "-" + uuid.uuid4().hex[:6]
-    grid = research_grid()
+    grid = research_grid() + live_candidates()
     _state.update(running=True, run_id=run_id, done=0, total=len(grid), error=None)
     try:
         data: dict[str, tuple[list[Candle], list[Candle]]] = {}

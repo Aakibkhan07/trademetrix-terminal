@@ -655,6 +655,8 @@ export const api = {
       startResearch: () =>
         request<StrategyResearchStatus & { started: boolean }>('/buyer-strategies/research', { method: 'POST' }),
       research: () => request<StrategyResearchResponse>('/buyer-strategies/research'),
+      promote: (strategy_ids: string[]) =>
+        request<{ promoted: string[]; skipped: string[] }>('/buyer-strategies/research/promote', { method: 'POST', body: { strategy_ids } }),
     },
     admins: {
       list: () => request<{ admins: { id: string; email: string; full_name: string; is_admin: boolean; role: string }[] }>('/admin/admins'),

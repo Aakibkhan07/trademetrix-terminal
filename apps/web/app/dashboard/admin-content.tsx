@@ -1373,6 +1373,18 @@ function StrategyResearchPanel() {
     catch (e: unknown) { setErr(e instanceof Error ? e.message : 'Could not start research') }
   }
 
+  const [promoting, setPromoting] = useState<string | null>(null)
+  const [promotedNow, setPromotedNow] = useState<string[]>([])
+  const promote = async (id: string) => {
+    setPromoting(id); setErr('')
+    try {
+      const res = await api.admin.buyerStrategies.promote([id])
+      setPromotedNow(p => [...p, ...res.promoted])
+      if (!res.promoted.length) setErr(`${id} was not started: only strategies that passed the latest run can be.`)
+    } catch (e: unknown) { setErr(e instanceof Error ? e.message : 'Could not start it in paper') }
+    finally { setPromoting(null) }
+  }
+
   const st = resp?.status
   const rows = resp?.results || []
   const passed = rows.filter(r => r.passed)
@@ -1384,11 +1396,11 @@ function StrategyResearchPanel() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <h3 style={{ fontSize: 16, margin: 0 }}>Strategy Research</h3>
         <button className="t-btn t-btn-primary" onClick={start} disabled={!!st?.running}>
-          {st?.running ? `Testing ${st.done} of ${st.total}…` : 'Test all 50 strategies'}
+          {st?.running ? `Testing ${st.done} of ${st.total}…` : 'Test all strategies'}
         </button>
       </div>
       <p className="t-sub" style={{ fontSize: 13, margin: '8px 0 0' }}>
-        Each strategy is backtested on the first 40 of the last 60 days, then checked again on the last 20.
+        The 50 research strategies and the ones already running are backtested on the first 40 of the last 60 days, then checked again on the last 20.
         It passes only if it makes money in both, with a profit factor of 1.2 or more. Option prices are estimates and costs are not deducted.
       </p>
       {err && <p style={{ color: 'var(--text-red)', fontSize: 13, margin: '8px 0 0' }}>{err}</p>}
@@ -1406,6 +1418,7 @@ function StrategyResearchPanel() {
                 <th className="num">Test days: trades / won / return</th>
                 <th className="num">Check days: trades / won / return</th>
                 <th className="num">Check PF</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
@@ -1416,6 +1429,15 @@ function StrategyResearchPanel() {
                   <td className="num">{r.is_trades} / {Number(r.is_win_rate).toFixed(0)}% / <span className={r.is_return_pct > 0 ? 'up' : 'down'}>{pct(r.is_return_pct)}</span></td>
                   <td className="num">{r.oos_trades} / {Number(r.oos_win_rate).toFixed(0)}% / <span className={r.oos_return_pct > 0 ? 'up' : 'down'}>{pct(r.oos_return_pct)}</span></td>
                   <td className="num">{Number(r.oos_profit_factor).toFixed(2)}</td>
+                  <td>
+                    {r.passed && !r.strategy_id.startsWith('LIVE-') && (
+                      promotedNow.includes(r.strategy_id)
+                        ? <span className="t-badge t-badge-green">In paper</span>
+                        : <button className="t-btn t-btn-sm" disabled={promoting === r.strategy_id} onClick={() => promote(r.strategy_id)}>
+                            {promoting === r.strategy_id ? 'Starting…' : 'Run in paper'}
+                          </button>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

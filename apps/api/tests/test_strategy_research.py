@@ -108,3 +108,47 @@ async def test_signal_buyer_buys_a_call_on_a_buy_signal(monkeypatch):
     buys = [t for t in res["trades"] if t["side"] == "BUY"]
     assert len(buys) == 1 and buys[0]["symbol"].endswith("CE")
     assert any(t["side"] == "SELL" for t in res["trades"])  # closed the same day
+
+
+def test_live_strategies_face_the_same_test():
+    from application.services.strategy_research import live_candidates
+    from engine.buyer_strategy_runner import AUTO_CONFIGS
+
+    live = live_candidates()
+    assert {c["strategy_id"] for c in live} == {f"LIVE-{k}" for k in AUTO_CONFIGS}
+    for c in live:
+        assert "backtest_mode" not in c["params"] and "user_id" not in c["params"]
+
+
+@pytest.mark.asyncio
+async def test_promoted_strategies_run_in_paper_beside_the_built_in_ones(monkeypatch):
+    import engine.buyer_strategy_runner as r
+
+    async def fake_load():
+        return {
+            "SIG-rsi_mean_reversion-S": r.promoted_config({
+                "strategy_id": "SIG-rsi_mean_reversion-S", "strategy_key": "signal_option_buyer",
+                "index": "SENSEX", "params": {"signal_key": "rsi_mean_reversion", "sl_pct": 15.0,
+                                              "backtest_mode": True, "user_id": "someone-else"},
+            }),
+        }
+
+    monkeypatch.setattr(r, "load_promoted_configs", fake_load)
+    cfgs = await r.built_in_configs()
+    assert set(r.AUTO_CONFIGS) <= set(cfgs)
+    p = cfgs["SIG-rsi_mean_reversion-S"]
+    assert p["backtest_mode"] is False and p["user_id"] == r.DEFAULT_USER_ID
+    assert p["index"] == "SENSEX" and p["signal_key"] == "rsi_mean_reversion"
+
+
+@pytest.mark.asyncio
+async def test_unknown_promoted_keys_are_ignored(monkeypatch):
+    import engine.buyer_strategy_runner as r
+
+    rows = [{"strategy_id": "X", "strategy_key": "not_a_buyer", "index": "NIFTY", "params": {}},
+            {"strategy_id": "Y", "strategy_key": "hero_zero", "index": "NIFTY", "params": {}}]
+    client = MagicMock()
+    client.table.return_value.select.return_value.eq.return_value.execute.return_value = MagicMock(data=rows)
+    monkeypatch.setattr("core.db.get_supabase", lambda: client)
+    out = await r.load_promoted_configs()
+    assert set(out) == {"Y"}

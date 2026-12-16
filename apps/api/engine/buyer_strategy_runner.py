@@ -123,6 +123,40 @@ PLAN_STRATEGY_ORDER: tuple[str, ...] = (
 )
 
 
+def promoted_config(row: dict) -> dict:
+    """Runner config for a strategy promoted from research: paper, for the default user."""
+    params = dict(row.get("params") or {})
+    return {
+        **params,
+        "strategy_id": row["strategy_id"],
+        "strategy_key": row["strategy_key"],
+        "index": row.get("index") or "NIFTY",
+        "user_id": DEFAULT_USER_ID,
+        "backtest_mode": False,
+    }
+
+
+async def load_promoted_configs() -> dict[str, dict]:
+    """Active strategies promoted from research (table promoted_strategies)."""
+    try:
+        from core.db import async_supabase, get_supabase
+
+        res = await async_supabase(
+            lambda: get_supabase().table("promoted_strategies")
+            .select("strategy_id,strategy_key,index,params").eq("active", True).execute()
+        )
+        rows = getattr(res, "data", None) or []
+    except Exception as e:  # noqa: BLE001 - the built-in set still runs without it
+        logger.warning("Could not load promoted strategies: %s", e)
+        return {}
+    return {r["strategy_id"]: promoted_config(r) for r in rows if r.get("strategy_id") and r.get("strategy_key") in BUYER_KEYS}
+
+
+async def built_in_configs() -> dict[str, dict]:
+    """Everything the runner starts on its own: AUTO_CONFIGS plus promoted research strategies."""
+    return {**AUTO_CONFIGS, **(await load_promoted_configs())}
+
+
 class BuyerStrategyRunner:
     def __init__(self):
         self._running = False
@@ -170,7 +204,7 @@ class BuyerStrategyRunner:
             # The built-in strategies take their settings from this release, not from
             # a cached copy: a cached config outlives a deploy by a day and kept
             # yesterday's settings (backtest-only trading) running after the fix.
-            for sid, cfg in AUTO_CONFIGS.items():
+            for sid, cfg in (await built_in_configs()).items():
                 if sid not in self._active:
                     self._active.append(sid)
                 self._configs[sid] = cfg
@@ -200,11 +234,12 @@ class BuyerStrategyRunner:
 
     async def _auto_activate(self):
         logger.info("Market open — auto-activating all buyer strategies")
-        for sid, cfg in AUTO_CONFIGS.items():
+        configs = await built_in_configs()
+        for sid, cfg in configs.items():
             index = cfg.get("index", "NIFTY")
             await self.activate(sid, cfg, index)
         self._auto_activated_today = True
-        logger.info("Auto-activated %d buyer strategies", len(AUTO_CONFIGS))
+        logger.info("Auto-activated %d buyer strategies", len(configs))
 
     async def _run_loop(self):
         while self._running:
