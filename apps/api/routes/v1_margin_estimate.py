@@ -94,14 +94,24 @@ async def margin_estimate(
         ))
 
     strategy = UserStrategy(
+        name="margin-estimate",
         index_symbol=req.index_symbol,
         legs=strategy_legs,
         entry_time="09:15",
-        exit_time="15:15",
+        exit_time="15:20",
         days_of_week=[1, 2, 3, 4, 5],
     )
 
-    plan = compile_user_strategy(strategy)
+    # The compiler needs a real spot (and a chain for premium legs) to pick the strikes;
+    # without them it raised and every estimate came back as a server error.
+    from application.services.strategy_service import _price_rule_expiry, _resolve_market_data
+
+    try:
+        spot_price, option_chain = await _resolve_market_data(
+            strategy.index_symbol, current_user.id, _price_rule_expiry(strategy))
+        plan = compile_user_strategy(strategy, spot_price=spot_price, option_chain=option_chain)
+    except ValueError as e:
+        return MarginEstimateResponse(supported=False, broker=broker, error=str(e))
 
     leg_dicts = []
     for order in plan.orders:
