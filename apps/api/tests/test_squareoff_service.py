@@ -1,3 +1,4 @@
+import asyncio
 from typing import Generator
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -154,46 +155,82 @@ class TestRunSquareoff:
 
 
 class TestRunSquareoffForUser:
-    @pytest.mark.asyncio
-    async def test_no_active_broker_returns_early(self, svc, mock_supabase, mock_async_safe_single) -> None:
-        mock_async_safe_single.return_value = None
-        user = MagicMock()
-        user.id = "u1"
-        result = await svc.run_squareoff_for_user(user)
-        assert result is None
+    """The scheduled square-off works on the paper book only and never reaches a real broker."""
 
-    @pytest.mark.asyncio
-    async def test_squares_off_positions(self, svc, mock_supabase, mock_async_safe_single) -> None:
-        mock_async_safe_single.return_value = {"broker": "fyers"}
-        user = MagicMock()
-        user.id = "u1"
-
+    @staticmethod
+    def _pos(symbol: str, qty: int, product: str = "INTRADAY", is_open: bool = True) -> MagicMock:
         pos = MagicMock()
-        pos.product = "INTRADAY"
-        pos.quantity = 10
-        pos.symbol = "NIFTY"
-        pos.exchange = "NSE"
-        pos.instrument_type = "FUT"
-        pos.strike_price = 0
-        pos.expiry_date = None
-        pos.option_type = None
+        pos.symbol = symbol
+        pos.quantity = qty
+        pos.product = product
+        pos.is_open = is_open
+        return pos
 
+    @pytest.fixture(autouse=True)
+    def _no_grace(self) -> Generator[None, None, None]:
+        with patch("application.services.squareoff_service.AUTO_SQUAREOFF_GRACE_SECONDS", 0):
+            yield
+
+    def _run(self, svc, positions):
+        pm = MagicMock()
+        pm.get_positions.return_value = positions
+        by_symbol = {p.symbol: p for p in positions}
+        pm.get_position.side_effect = lambda uid, broker, sym: by_symbol.get(sym)
+        user = MagicMock()
+        user.id = "u1"
+        return pm, user
+
+    @pytest.mark.asyncio
+    async def test_no_open_paper_positions_sends_nothing(self, svc) -> None:
+        pm, user = self._run(svc, [])
         with (
-            patch("application.services.squareoff_service.ExecutionEngine") as mock_engine_cls,
+            patch("execution_engine.position_manager", pm),
+            patch("application.services.squareoff_service.ExecutionEngine") as engine_cls,
             patch("application.services.squareoff_service.execute_order", new_callable=AsyncMock) as mock_exec,
         ):
-            mock_engine = MagicMock()
-            mock_engine.start = AsyncMock()
-            mock_engine.get_positions = AsyncMock(return_value=[pos])
-            mock_engine.stop = AsyncMock()
-            mock_engine_cls.return_value = mock_engine
+            await svc.run_squareoff_for_user(user)
+        pm.get_positions.assert_called_once_with("u1", broker="paper")
+        engine_cls.assert_not_called()
+        mock_exec.assert_not_awaited()
 
+    @pytest.mark.asyncio
+    async def test_closes_paper_positions_with_paper_orders(self, svc) -> None:
+        long_opt = self._pos("BSE:SENSEX2612484800PE", 400)
+        short_fut = self._pos("NSE:NIFTY26DECFUT", -75)
+        carry = self._pos("NSE:RELIANCE-EQ", 10, product="CNC")
+        closed = self._pos("NSE:SBIN-EQ", 0, is_open=False)
+        pm, user = self._run(svc, [long_opt, short_fut, carry, closed])
+        with (
+            patch("execution_engine.position_manager", pm),
+            patch("application.services.squareoff_service.ExecutionEngine") as engine_cls,
+            patch("application.services.squareoff_service.execute_order", new_callable=AsyncMock) as mock_exec,
+        ):
+            mock_exec.return_value = MagicMock(status="filled", message="")
             await svc.run_squareoff_for_user(user)
 
-        mock_engine.start.assert_awaited_once()
-        mock_engine.get_positions.assert_awaited_once()
-        mock_engine.stop.assert_awaited_once()
-        mock_exec.assert_awaited_once()
+        engine_cls.assert_not_called()
+        assert mock_exec.await_count == 2
+        orders = [c.args[1] for c in mock_exec.await_args_list]
+        assert all(o.is_paper for o in orders)
+        first, second = orders
+        assert first.symbol == "BSE:SENSEX2612484800PE"
+        assert first.exchange.value == "BSE"
+        assert first.side.value == "SELL" and first.quantity == 400
+        assert first.instrument_type.value == "OPT" and first.option_type.value == "PE"
+        assert second.side.value == "BUY" and second.quantity == 75
+        assert second.exchange.value == "NSE"
+
+    @pytest.mark.asyncio
+    async def test_skips_position_a_strategy_already_closed(self, svc) -> None:
+        pos = self._pos("NSE:NIFTY2612326000CE", 75)
+        pm, user = self._run(svc, [pos])
+        pm.get_position.side_effect = lambda uid, broker, sym: self._pos(sym, 0, is_open=False)
+        with (
+            patch("execution_engine.position_manager", pm),
+            patch("application.services.squareoff_service.execute_order", new_callable=AsyncMock) as mock_exec,
+        ):
+            await svc.run_squareoff_for_user(user)
+        mock_exec.assert_not_awaited()
 
 
 class TestScheduler:
@@ -229,3 +266,33 @@ class TestScheduler:
         assert svc._task is None
         svc.stop_scheduler()
         assert svc._task is None
+
+
+class TestLoopUsesIst:
+    @pytest.mark.asyncio
+    async def test_fires_at_1515_ist_not_server_utc(self, svc, mock_supabase, mock_async_safe_execute) -> None:
+        """At 09:45 UTC it is 15:15 in India, so a 15:15 config must fire then."""
+        from datetime import datetime as real_datetime
+        from datetime import timezone as tz
+
+        utc_now = real_datetime(2026, 12, 17, 9, 45, 10, tzinfo=tz.utc)  # Thursday
+
+        class FakeDatetime(real_datetime):
+            @classmethod
+            def now(cls, tz=None):  # noqa: ANN001
+                return utc_now.astimezone(tz) if tz else utc_now.replace(tzinfo=None)
+
+        mock_async_safe_execute.return_value = [
+            {"user_id": "u1", "squareoff_time": "15:15", "days": [0, 1, 2, 3, 4], "enabled": True}
+        ]
+        user = MagicMock()
+        user.id = "u1"
+        with (
+            patch("application.services.squareoff_service.datetime", FakeDatetime),
+            patch("application.services.squareoff_service.get_user_by_id", new_callable=AsyncMock, return_value=user),
+            patch.object(svc, "run_squareoff_for_user", new_callable=AsyncMock) as run,
+            patch("application.services.squareoff_service.asyncio.sleep", new_callable=AsyncMock, side_effect=asyncio.CancelledError),
+        ):
+            with pytest.raises(asyncio.CancelledError):
+                await svc._squareoff_loop()
+        run.assert_awaited_once_with(user)

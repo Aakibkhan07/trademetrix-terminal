@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 from core.db import get_supabase
@@ -13,6 +13,15 @@ from engine.gate import execute_order
 logger = logging.getLogger(__name__)
 
 SQUAREOFF_TABLE = "squareoff_config"
+
+#: The configured square-off time ("15:15") is Indian market time. The scheduler read
+#: the server clock, which is UTC on Render, so 15:15 fired at 20:45 IST.
+IST = timezone(timedelta(hours=5, minutes=30))
+
+#: Seconds the scheduled square-off waits before it reads the paper book. The buyer
+#: strategies flatten their own trades on the candle that closes at 15:15; letting them go
+#: first stops both sides selling the same lot, which would leave a short behind.
+AUTO_SQUAREOFF_GRACE_SECONDS = 45
 
 DEFAULT_DAYS = [0, 1, 2, 3, 4]
 
@@ -165,41 +174,57 @@ class SquareoffService:
         }
 
     async def run_squareoff_for_user(self, user: UserProfile) -> None:
-        supabase = get_supabase()
-        creds = await async_safe_single(
-            supabase.table("broker_credentials")
-            .select("broker")
-            .eq("user_id", user.id)
-            .eq("is_active", True)
-        )
-        if not creds:
+        """Scheduled square-off: closes the user's open intraday PAPER positions only.
+
+        It used to read positions from the user's real broker account and send market
+        exit orders there. The platform is paper-only until broker empanelment, and an
+        unattended job must not act on a real account, so it now reads the paper book
+        and sends paper exits. The manual `run_squareoff` (a user's own click) is
+        unchanged.
+        """
+        from brokers.fyers_adapter import FyersAdapter
+        from execution_engine import position_manager
+
+        if AUTO_SQUAREOFF_GRACE_SECONDS:
+            await asyncio.sleep(AUTO_SQUAREOFF_GRACE_SECONDS)
+
+        positions = [
+            p for p in position_manager.get_positions(user.id, broker="paper")
+            if p.is_open and (p.product or "INTRADAY").upper() in ("INTRADAY", "MIS")
+        ]
+        if not positions:
+            logger.info("Auto squareoff for %s: no open paper intraday positions", user.id)
             return
 
-        engine = ExecutionEngine(user.id, creds["broker"])
-        await engine.start()
-        try:
-            positions = await engine.get_positions()
-        finally:
-            await engine.stop()
-
-        intraday = [p for p in positions if p.product in ("INTRADAY", "MIS")]
-        for pos in intraday:
-            side = OrderSide.SELL if pos.quantity > 0 else OrderSide.BUY
+        for pos in positions:
+            # Read it again: a strategy may have closed it while earlier exits were sent.
+            current = position_manager.get_position(user.id, "paper", pos.symbol)
+            if current is None or not current.is_open:
+                continue
+            pos = current
+            inst = FyersAdapter._parse_instrument(pos.symbol)
+            sym = pos.symbol.upper()
+            exchange = Exchange.BSE if sym.startswith("BSE:") or "SENSEX" in sym or "BANKEX" in sym else Exchange.NSE
             order = NormalizedOrder(
                 symbol=pos.symbol,
-                exchange=pos.exchange or Exchange.NSE,
-                side=side,
+                exchange=exchange,
+                side=OrderSide.SELL if pos.quantity > 0 else OrderSide.BUY,
                 order_type=OrderType.MARKET,
                 product=ProductType.INTRADAY,
                 quantity=abs(pos.quantity),
                 price=0,
-                instrument_type=pos.instrument_type,
-                strike_price=pos.strike_price,
-                expiry_date=pos.expiry_date,
-                option_type=pos.option_type,
+                instrument_type=inst["instrument_type"],
+                strike_price=inst["strike_price"],
+                expiry_date=inst["expiry_date"],
+                option_type=inst["option_type"],
+                is_paper=True,
                 source="squareoff",
             )
-            await execute_order(user.id, order, source="squareoff")
+            result = await execute_order(user.id, order, source="squareoff")
+            logger.info(
+                "Auto squareoff (paper) %s %s x%d: %s %s",
+                user.id, pos.symbol, abs(pos.quantity), result.status, result.message,
+            )
 
     def start_scheduler(self) -> None:
         if self._task is None:
@@ -216,7 +241,7 @@ class SquareoffService:
         while True:
             try:
                 supabase = get_supabase()
-                now = datetime.now()
+                now = datetime.now(IST)
                 current_time = f"{now.hour:02d}:{now.minute:02d}"
                 current_dow = now.weekday()
                 today = now.strftime("%Y%m%d")
