@@ -56,7 +56,10 @@ export default function PositionsPage() {
         return
       }
       setLoadError(null)
-      const pos = (p.status === 'fulfilled' ? (p.value as any).positions : []) || []
+      // Only open positions belong under "Open Positions"; a closed one (quantity 0) has
+      // nothing to exit and its P&L is on Portfolio.
+      const pos = ((p.status === 'fulfilled' ? (p.value as any).positions : []) || [])
+        .filter((x: PositionRow) => Number(x.quantity) !== 0)
       setPositions(pos)
       setOrders((o.status === 'fulfilled' ? (o.value as any).orders : []) || [])
       setFunds((f.status === 'fulfilled' ? (f.value as any).funds : null) || null)
