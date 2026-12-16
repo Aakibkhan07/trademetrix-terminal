@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useAuth } from '@/lib/auth-context'
 import { api } from '@/lib/api'
 import { SkeletonBar } from '@/components/ui/skeleton'
+import { AdminTabs } from '@/components/admin-tabs'
 
 const ROLES = ['super_admin', 'admin', 'support', 'analyst'] as const
 const ROLE_LABELS: Record<string, string> = {
@@ -114,6 +115,7 @@ export default function AdminsPage() {
 
   return (
     <div>
+      <AdminTabs current="admins" />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <p className="t-sub" style={{ fontSize: 14, margin: 0 }}>
           {admins.length} admin{admins.length !== 1 ? 's' : ''} configured

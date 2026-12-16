@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
+import { AdminTabs } from '@/components/admin-tabs'
 import dynamic from 'next/dynamic'
 import { useAuth } from '@/lib/auth-context'
 import { SkeletonCard } from '@/components/skeleton'
@@ -69,9 +70,10 @@ function DashboardInner() {
 
   return (
     <div>
-      <div style={{ marginBottom: 16 }}>
+      <div style={{ marginBottom: 12 }}>
         <h1 className="t-page-title" style={{ margin: 0, fontSize: 22 }}>{tabTitle}</h1>
       </div>
+      <AdminTabs current={tab} />
       <AdminDashboard />
     </div>
   )

@@ -40,14 +40,14 @@ function NavIcon({ href, active }: { href: string; active?: boolean }) {
   return <svg {...common}><circle cx="12" cy="12" r="2"/></svg>
 }
 
+// Six sections, each page listed once. Pages left out (Go Live, Terminal, AI Assistant)
+// still open from search, the header's AI button and their own links.
 const USER_SECTIONS = [
   {
     label: 'Home',
     items: [
       { href: '/live', label: 'Dashboard' },
-      { href: '/go-live', label: 'Go Live' },
       { href: '/portfolio', label: 'Portfolio' },
-      { href: '/funds', label: 'Funds' },
     ],
   },
   {
@@ -56,12 +56,10 @@ const USER_SECTIONS = [
       { href: '/trade', label: 'Trade' },
       { href: '/positions', label: 'Positions' },
       { href: '/paper', label: 'Paper Trading' },
-      { href: '/brokers', label: 'Brokers' },
-      { href: '/alerts', label: 'Alerts' },
     ],
   },
   {
-    label: 'Algos',
+    label: 'Strategies',
     items: [
       { href: '/strategies', label: 'Strategies' },
       { href: '/strategies/builder', label: 'Builder' },
@@ -69,50 +67,37 @@ const USER_SECTIONS = [
     ],
   },
   {
-    label: 'More',
+    label: 'Markets',
+    items: [
+      { href: '/marketdata', label: 'Markets' },
+      { href: '/alerts', label: 'Alerts' },
+    ],
+  },
+  {
+    label: 'Reports',
     items: [
       { href: '/analytics', label: 'Analytics' },
-      { href: '/marketdata', label: 'Markets' },
-      { href: '/terminal', label: 'Terminal' },
-      { href: '/risk', label: 'Risk' },
-      { href: '/ai', label: 'AI Assistant' },
       { href: '/reports/daily', label: 'Daily Report' },
+    ],
+  },
+  {
+    label: 'Settings',
+    items: [
+      { href: '/brokers', label: 'Brokers' },
+      { href: '/risk', label: 'Risk' },
+      { href: '/funds', label: 'Funds' },
       { href: '/settings', label: 'Settings' },
       { href: '/help', label: 'Help' },
     ],
   },
 ]
 
+// The admin tools are one page; its own tab bar lists them, so the menu needs one link.
 const ADMIN_SECTIONS = [
   {
     label: 'Admin',
     items: [
-      { href: '/dashboard', label: 'Admin Panel', icon: '◉' },
-      { href: '/dashboard?tab=trade-router', label: 'Place Trade', icon: '⚡' },
-      { href: '/dashboard?tab=positions-book', label: 'Trades & Positions', icon: 'P' },
-      { href: '/dashboard?tab=users', label: 'Users', icon: 'U' },
-      { href: '/dashboard?tab=brokers', label: 'User Brokers', icon: 'B' },
-      { href: '/dashboard?tab=strategies', label: 'Strategy Assignments', icon: '⚔' },
-    ],
-  },
-  {
-    label: 'Operations',
-    items: [
-      { href: '/dashboard?tab=buyer-strategies', label: 'Buyer Strat', icon: 'S' },
-      { href: '/dashboard?tab=trading-logs', label: 'Trading Logs', icon: '📋' },
-      { href: '/dashboard?tab=pnl', label: 'P&L Dashboard', icon: '📊' },
-      { href: '/dashboard?tab=strategy-perf', label: 'Perf Tracker', icon: '📈' },
-      { href: '/dashboard?tab=user-strategies', label: 'User Algos', icon: '🤖' },
-    ],
-  },
-  {
-    label: 'Security',
-    items: [
-      { href: '/dashboard?tab=risk', label: 'Risk Controls', icon: 'R' },
-      { href: '/dashboard?tab=activity', label: 'Activity', icon: '⏱' },
-      { href: '/dashboard?tab=audit', label: 'Audit Log', icon: 'A' },
-      { href: '/dashboard?tab=ip-whitelist', label: 'IP Whitelist', icon: '🛡️' },
-      { href: '/admin/admins', label: 'Admins', icon: '#' },
+      { href: '/dashboard', label: 'Admin', icon: '◉' },
     ],
   },
 ]
@@ -266,7 +251,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       const wanted = new URLSearchParams(query).get('tab') || ''
       return pathname === base && wanted !== '' && wanted === currentTab
     }
-    if (href === '/dashboard') return pathname === '/dashboard' && currentTab === ''
+    if (href === '/dashboard') return pathname === '/dashboard' || pathname.startsWith('/admin/')
     return pathname === href || pathname.startsWith(href + '/')
   }
 
