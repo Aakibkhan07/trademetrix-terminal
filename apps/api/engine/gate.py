@@ -109,7 +109,7 @@ async def _log_order(user_id: str, order: NormalizedOrder) -> None:
     try:
         supabase = get_supabase()
         data = order.model_dump(mode="json")
-        for field in ("id", "run_id", "validity", "disclosed_quantity"):
+        for field in ("id", "run_id", "validity", "disclosed_quantity", "user_strategy_id"):
             if field in data and not data[field]:
                 del data[field]
         data.pop("strategy_id", None)

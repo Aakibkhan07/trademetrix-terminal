@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 _CONFIG_FIELDS = ("entry_time", "overall_sl_type", "overall_sl_value", "overall_target_type", "overall_target_value")
 
 
-async def _resolve_market_data(index_symbol: str, user_id: str) -> tuple[float, dict]:
+async def _resolve_market_data(index_symbol: str, user_id: str, expiry: str = "") -> tuple[float, dict]:
     """Real spot price and option chain for an index, or a clear error.
 
     This used to fall back to a spot of 24000 for every index (so a SENSEX strategy
@@ -52,9 +52,11 @@ async def _resolve_market_data(index_symbol: str, user_id: str) -> tuple[float, 
         )
 
     strikes_data: list[dict] = []
+    held_expiry = ""
     try:
         from market.option_chain import option_chain_engine
-        chain = await option_chain_engine.get_option_chain(index)
+        chain = await option_chain_engine.get_option_chain(index, expiry)
+        held_expiry = str((chain or {}).get("expiry") or "").upper()
         for row in (chain or {}).get("optionChain", []) or []:
             strike = float(row.get("strike") or 0)
             if strike <= 0:
@@ -77,7 +79,28 @@ async def _resolve_market_data(index_symbol: str, user_id: str) -> tuple[float, 
         atm_strike = round(spot / interval) * interval
         strikes_data = [{"strike": atm_strike + offset * interval, "CE": {}, "PE": {}}
                         for offset in range(-10, 11)]
-    return spot, {"strikes": strikes_data}
+        return spot, {"strikes": strikes_data}
+    # The expiry these prices belong to, so the compiler can refuse a premium/delta leg
+    # on another expiry instead of picking its strike from the wrong series.
+    return spot, {"strikes": strikes_data, "expiry": held_expiry}
+
+
+def _price_rule_expiry(strategy: UserStrategy) -> str:
+    """The expiry (DDMON) whose prices the premium/delta legs need, or "" for the nearest.
+
+    Only one chain is fetched per deploy. When every price-rule leg is on the same expiry,
+    that expiry is requested; otherwise the nearest is fetched and the compiler refuses the
+    legs it does not cover.
+    """
+    from core.models import LegSegment, StrikeCriteria
+    from engine.strategy_compiler import resolve_expiry_date
+    rules = (StrikeCriteria.premium_closest, StrikeCriteria.premium_range, StrikeCriteria.delta)
+    wanted = {
+        resolve_expiry_date(leg, strategy.index_symbol).strftime("%d%b").upper()
+        for leg in strategy.legs
+        if leg.segment == LegSegment.options and leg.strike_criteria in rules
+    }
+    return wanted.pop() if len(wanted) == 1 else ""
 
 
 class StrategyService:
@@ -217,7 +240,8 @@ class StrategyService:
             if not await rg.get_live_status():
                 raise ValueError("LIVE mode not enabled. Enable it first via POST /risk/live/enable with confirm=true.")
 
-        spot_price, option_chain = await _resolve_market_data(strategy.index_symbol, user_id)
+        spot_price, option_chain = await _resolve_market_data(
+            strategy.index_symbol, user_id, _price_rule_expiry(strategy))
         plan = compile_user_strategy(strategy, spot_price=spot_price, option_chain=option_chain)
 
         results = []

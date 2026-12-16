@@ -596,9 +596,13 @@ class PaperBroker:
         try:
             supabase = get_supabase()
             data = order.model_dump(mode="json")
-            for field in ("id", "run_id", "signal_id", "validity", "disclosed_quantity"):
+            for field in ("id", "run_id", "signal_id", "validity", "disclosed_quantity", "user_strategy_id"):
                 if field in data and not data[field]:
                     del data[field]
+            if data.get("user_strategy_id"):
+                # orders.strategy_id references the catalog table; a builder strategy's id there
+                # failed the insert, so the paper order was never stored.
+                data.pop("strategy_id", None)
 
             client_order_id = data.get("client_order_id") or ""
             if client_order_id:

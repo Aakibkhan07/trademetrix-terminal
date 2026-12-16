@@ -277,6 +277,56 @@ def resolve_expiry(leg: UserStrategyLeg, symbol: str) -> str:
     return expiry.strftime("%d%b%Y").upper()
 
 
+# ── Per-leg contract checks ──
+
+_PRICE_RULES = (StrikeCriteria.premium_closest, StrikeCriteria.premium_range, StrikeCriteria.delta)
+
+
+def _check_chain_expiry(leg: UserStrategyLeg, symbol: str, expiry_day: date, option_chain: dict | None) -> None:
+    """A premium or delta rule must read prices from the leg's own expiry.
+
+    The chain is fetched for one expiry. A leg on another expiry (next weekly, monthly)
+    would otherwise pick its strike from a different series' premiums. The chain says
+    which expiry it holds; when it differs from the leg's, refuse instead of guessing.
+    """
+    if leg.segment != LegSegment.options or leg.strike_criteria not in _PRICE_RULES:
+        return
+    held = str((option_chain or {}).get("expiry") or "").upper()
+    if not held:
+        return
+    wanted = expiry_day.strftime("%d%b").upper()
+    if held != wanted:
+        raise ValueError(
+            f"Leg {leg.leg_order}: premium/delta strike selection needs {symbol} option prices "
+            f"for the {wanted} expiry, but only {held} prices are available. Use ATM offset "
+            "for this leg, or the nearest expiry."
+        )
+
+
+def _leg_lot_size(leg: UserStrategyLeg, symbol: str, expiry_day: date, strike: float,
+                  is_ce: bool, default: int) -> int:
+    """Lot size of the contract this leg will trade.
+
+    Lot sizes can change between series, so a leg on a later expiry is sized from its own
+    contract row. The underlying's nearest-contract lot is used only when the exact
+    contract cannot be looked up (for example, no instrument master loaded).
+    """
+    from market.instruments import resolve_future_contract, resolve_option_contract
+    try:
+        if leg.segment == LegSegment.options:
+            inst = resolve_option_contract(symbol, expiry=expiry_day.isoformat(), strike=strike,
+                                           option_type="CE" if is_ce else "PE")
+        elif leg.segment == LegSegment.futures:
+            inst = resolve_future_contract(symbol, expiry=expiry_day.isoformat())
+        else:
+            inst = None
+    except Exception as exc:  # noqa: BLE001 - fall back to the underlying's lot
+        logger.warning("Contract lot lookup failed for %s leg %s: %s", symbol, leg.leg_order, exc)
+        inst = None
+    lot = getattr(inst, "lot_size", None) if inst is not None else None
+    return int(lot) if lot else default
+
+
 # ── Compilation ──
 
 def compile_user_strategy(
@@ -321,11 +371,12 @@ def compile_user_strategy(
     orders: list[NormalizedOrder] = []
     for leg in strategy.legs:
         strike_price = resolved_strikes.get(leg.leg_order, spot_price)
-        qty = leg.lots * lot_size
         is_ce = leg.option_type == LegOptionType.ce
         expiry_day = resolve_expiry_date(leg, symbol)
         expiry_str = expiry_day.strftime("%d%b%Y").upper()
         is_bse = fyers_symbols.exchange_for(symbol) == "BSE"
+        _check_chain_expiry(leg, symbol, expiry_day, option_chain)
+        qty = leg.lots * _leg_lot_size(leg, symbol, expiry_day, float(strike_price), is_ce, lot_size)
 
         # The exchange (Fyers) symbol, so the paper fill engine and the live quote path
         # can price the contract. The old "NIFTY16DEC2026..." form matched no feed.
@@ -346,6 +397,7 @@ def compile_user_strategy(
             quantity=qty,
             price=0.0,
             strategy_id=strategy.id,
+            user_strategy_id=strategy.id,
             source="user_strategy",
             instrument_type=InstrumentType.OPT if leg.segment == LegSegment.options else InstrumentType.FUT,
             strike_price=strike_price if leg.segment == LegSegment.options else None,

@@ -85,9 +85,12 @@ class ExecutionEngine:
         try:
             supabase = get_supabase()
             data = order.model_dump(mode="json")
-            for field in ("id", "strategy_id", "run_id", "signal_id", "validity", "disclosed_quantity"):
+            for field in ("id", "strategy_id", "run_id", "signal_id", "validity", "disclosed_quantity",
+                          "user_strategy_id"):
                 if field in data and not data[field]:
                     del data[field]
+            if data.get("user_strategy_id"):
+                data.pop("strategy_id", None)
             await async_supabase(lambda: supabase.table("orders").insert(data).execute())
         except Exception as e:
             logger.error(f"Failed to log order: {e}")

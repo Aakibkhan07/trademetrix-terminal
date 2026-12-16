@@ -230,7 +230,7 @@ class OptionChainEngine:
             if option_chain and expiries:
                 logger.info("NSE option chain fetched for %s (%d strikes, expiry %s)",
                             symbol, len(option_chain), expiry)
-                return {"optionChain": option_chain, "expiries": expiries}
+                return {"optionChain": option_chain, "expiries": expiries, "expiry": _fmt_expiry(expiry)}
         except Exception as e:
             logger.warning("NSE v3 option chain fetch failed for %s: %s", symbol, e)
         return None
@@ -318,6 +318,8 @@ class OptionChainEngine:
             if data.get("s") != "ok" and data.get("code") != 200:
                 return None
             chain = data.get("data", {})
+            # Which expiry the returned prices belong to; "" means the nearest (Fyers default).
+            held_expiry = ""
             if expiry:
                 # Without a timestamp Fyers returns the nearest expiry. Asking for a later
                 # expiry used to return the nearest one's prices under the later label.
@@ -338,6 +340,7 @@ class OptionChainEngine:
                         later = resp.json()
                         if later.get("s") == "ok" or later.get("code") == 200:
                             chain = later.get("data", {}) or chain
+                            held_expiry = wanted
                         break
             raw_options = chain.get("optionsChain", [])
             raw_expiry_data = chain.get("expiryData", [])
@@ -394,7 +397,8 @@ class OptionChainEngine:
 
             if option_chain and expiries:
                 logger.info("Fyers option chain fetched for %s (%d strikes)", symbol, len(option_chain))
-                return {"optionChain": option_chain, "expiries": expiries}
+                return {"optionChain": option_chain, "expiries": expiries,
+                        "expiry": held_expiry or (expiries[0] if expiries else "")}
         except Exception as e:
             logger.warning("Fyers option chain fetch failed for %s: %s", symbol, e)
         return None

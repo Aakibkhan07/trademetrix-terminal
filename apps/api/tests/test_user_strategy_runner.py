@@ -242,3 +242,62 @@ async def test_paper_broker_marks_its_orders_as_paper_for_the_account():
         await b.place_order(order)
     assert order.is_paper is True
     assert order.user_id == "user-9"
+
+
+
+def test_paper_and_live_fills_are_never_netted_together():
+    from engine.user_strategy_runner import _net_open_legs
+    rows = [
+        {"symbol": "NSE:NIFTY26D2226000CE", "side": "BUY", "quantity": 65, "status": "FILLED", "is_paper": True},
+        {"symbol": "NSE:NIFTY26D2226000CE", "side": "SELL", "quantity": 65, "status": "FILLED", "is_paper": False},
+    ]
+    legs = _net_open_legs(rows)
+    assert [(l["side"], l["is_paper"]) for l in legs] == [("buy", True), ("sell", False)]
+
+
+@pytest.mark.asyncio
+async def test_open_legs_are_read_by_the_user_strategy_key():
+    from engine import user_strategy_runner as r
+    calls = []
+
+    class Q:
+        def table(self, name):
+            calls.append(("table", name))
+            return self
+        def select(self, *a):
+            return self
+        def eq(self, col, val):
+            calls.append((col, val))
+            return self
+
+    with patch.object(r, "get_supabase", lambda: Q()), \
+            patch.object(r, "async_safe_execute", AsyncMock(return_value=[])):
+        await r._get_open_legs("us-1", "u-1")
+    assert ("user_strategy_id", "us-1") in calls
+    assert ("strategy_id", "us-1") not in calls
+
+
+@pytest.mark.asyncio
+async def test_paper_order_of_a_user_strategy_is_stored_without_the_catalog_key():
+    from core.models import NormalizedOrder, OrderSide, OrderType, ProductType
+    from paper import paper_broker as pb
+    inserted = []
+
+    class T:
+        def table(self, name): return self
+        def delete(self): return self
+        def eq(self, *a): return self
+        def insert(self, data):
+            inserted.append(data)
+            return self
+        def execute(self): return None
+
+    b = pb.PaperBroker("user-9")
+    order = NormalizedOrder(symbol="NSE:NIFTY26D2226000CE", exchange="NFO", side=OrderSide.BUY,
+                            order_type=OrderType.MARKET, product=ProductType.INTRADAY, quantity=65,
+                            strategy_id="us-1", user_strategy_id="us-1", user_id="user-9", is_paper=True)
+    with patch.object(pb, "get_supabase", lambda: T()):
+        b._persist_order(order, None)
+    assert len(inserted) == 1
+    assert "strategy_id" not in inserted[0]
+    assert inserted[0]["user_strategy_id"] == "us-1"

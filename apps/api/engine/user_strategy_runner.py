@@ -130,7 +130,7 @@ async def _get_open_legs(strategy_id: str, user_id: str = "") -> list[dict]:
     query = (
         get_supabase().table("orders")
         .select("symbol, side, quantity, filled_quantity, status, is_paper, user_id")
-        .eq("strategy_id", strategy_id)
+        .eq("user_strategy_id", strategy_id)
     )
     if user_id:
         query = query.eq("user_id", user_id)
@@ -139,9 +139,11 @@ async def _get_open_legs(strategy_id: str, user_id: str = "") -> list[dict]:
 
 
 def _net_open_legs(rows: list[dict]) -> list[dict]:
-    net: dict[str, int] = {}
-    paper: dict[str, bool] = {}
-    order: list[str] = []
+    """Net filled quantity per (symbol, mode). Paper and live fills are never netted
+    together: a paper buy must not cancel a live sell, and a live remainder must not be
+    closed through the paper broker."""
+    net: dict[tuple[str, bool], int] = {}
+    order: list[tuple[str, bool]] = []
     for row in rows:
         status = str(row.get("status") or "").upper()
         filled = int(row.get("filled_quantity") or 0)
@@ -152,21 +154,22 @@ def _net_open_legs(rows: list[dict]) -> list[dict]:
         symbol = str(row.get("symbol") or "")
         if not symbol:
             continue
+        key = (symbol, bool(row.get("is_paper")))
         sign = 1 if str(row.get("side") or "").upper() == "BUY" else -1
-        if symbol not in net:
-            order.append(symbol)
-            net[symbol] = 0
-        net[symbol] += sign * filled
-        paper[symbol] = paper.get(symbol, False) or bool(row.get("is_paper"))
+        if key not in net:
+            order.append(key)
+            net[key] = 0
+        net[key] += sign * filled
     legs = []
-    for i, symbol in enumerate((s for s in order if net[s] != 0), start=1):
-        qty = net[symbol]
+    for i, key in enumerate((k for k in order if net[k] != 0), start=1):
+        symbol, is_paper = key
+        qty = net[key]
         legs.append({
             "leg_order": i,
             "symbol": symbol,
             "side": "buy" if qty > 0 else "sell",
             "quantity": abs(qty),
-            "is_paper": paper[symbol],
+            "is_paper": is_paper,
         })
     return legs
 
