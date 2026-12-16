@@ -1064,6 +1064,21 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
     def _parse_instrument(symbol: str) -> dict:
         import re
 
+        # Fyers' own weekly form uses one character for the month, with O/N/D for
+        # October to December ("BSE:SENSEX26D1784800CE"). The patterns below missed those,
+        # so Q4 weekly options were treated as equity. The shared parser knows both forms.
+        from market.fyers_symbols import parse_option_symbol
+
+        parsed = parse_option_symbol(symbol)
+        if parsed and not parsed["monthly"]:
+            expiry = parsed["expiry"]
+            return {
+                "instrument_type": InstrumentType.OPT,
+                "strike_price": parsed["strike"],
+                "expiry_date": expiry.isoformat() if expiry else None,
+                "option_type": OptionType(parsed["option_type"]),
+            }
+
         clean = symbol.split(":")[-1] if ":" in symbol else symbol
         m = re.match(r"^([A-Z]+)(\d{2})(\d{2})(\d{2})(\d+)(CE|PE)$", clean.upper())
         if m and 1 <= int(m.group(3)) <= 12 and 1 <= int(m.group(4)) <= 31:
@@ -1102,7 +1117,8 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
                 "expiry_date": f"{2000 + yy}-{month_num:02d}",
                 "option_type": OptionType(m.group(5)),
             }
-        m = re.match(r"^([A-Z]+)(\d{2})([A-Z]{3})$", clean.upper())
+        # Fyers futures end in FUT ("NIFTY26DECFUT"); the bare form is kept for old callers.
+        m = re.match(r"^([A-Z]+)(\d{2})([A-Z]{3})(FUT)?$", clean.upper())
         if m:
             return {"instrument_type": InstrumentType.FUT, "strike_price": None, "expiry_date": None, "option_type": None}
         return {"instrument_type": InstrumentType.EQ, "strike_price": None, "expiry_date": None, "option_type": None}

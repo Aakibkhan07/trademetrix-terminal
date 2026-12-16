@@ -37,3 +37,21 @@ async def test_sensex_history_is_bse() -> None:
     a = _adapter([[OPEN_TS, 100, 101, 99, 100.5, 1000]])
     out = await a.get_historical("BSE:SENSEX-INDEX", "5", "1", "2")
     assert out[0].exchange == Exchange.BSE
+
+
+def test_parse_instrument_reads_q4_weekly_options() -> None:
+    from core.models import InstrumentType, OptionType
+
+    out = FyersAdapter._parse_instrument("BSE:SENSEX26D1784800CE")
+    assert out["instrument_type"] == InstrumentType.OPT
+    assert out["strike_price"] == 84800.0
+    assert out["expiry_date"] == "2026-12-17"
+    assert out["option_type"] == OptionType.CE
+
+
+def test_parse_instrument_still_reads_monthly_and_futures() -> None:
+    from core.models import InstrumentType
+
+    assert FyersAdapter._parse_instrument("NSE:NIFTY26DEC26000PE")["instrument_type"] == InstrumentType.OPT
+    assert FyersAdapter._parse_instrument("NSE:NIFTY26DECFUT")["instrument_type"] == InstrumentType.FUT
+    assert FyersAdapter._parse_instrument("NSE:SBIN-EQ")["instrument_type"] == InstrumentType.EQ
