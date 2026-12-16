@@ -1049,6 +1049,16 @@ class OrderManager:
             if entry <= 0 or order.quantity <= 0:
                 return
             side = order.side.upper()
+            # An order on the other side of an open bracket closes that position (a manual exit
+            # from the Trade Desk, or a strategy squaring off). Its quantity is taken off the open
+            # brackets first; only what is left over is a new position that needs protection.
+            # Without this, the old bracket stayed armed after a manual exit and sold again when
+            # its stop was hit, leaving the account short, and the exit got a bracket of its own.
+            remaining = await self._reduce_opposite_brackets(
+                order, side, int(order.filled_quantity or order.quantity),
+            )
+            if remaining <= 0:
+                return
             if side == "BUY":
                 sl = round(entry * (1 - SL_PCT_DEFAULT), 2)
                 target = round(entry * (1 + SL_PCT_DEFAULT * RR_TARGET_DEFAULT), 2)
@@ -1062,7 +1072,7 @@ class OrderManager:
                 parent_order_id=order.oms_order_id,
                 user_id=order.user_id,
                 symbol=order.symbol,
-                quantity=order.filled_quantity or order.quantity,
+                quantity=remaining,
                 entry_price=entry,
                 stop_loss_price=sl,
                 target_price=target,
@@ -1080,6 +1090,38 @@ class OrderManager:
             )
         except Exception as e:
             logger.error("Failed to attach auto-bracket for %s: %s", order.oms_order_id, e)
+
+    async def _reduce_opposite_brackets(self, order: OmniOrder, side: str, quantity: int) -> int:
+        """Take ``quantity`` off the open brackets this order closes; return what is left.
+
+        A bracket is closed by this order when it belongs to the same user, broker and symbol,
+        is still waiting to fire (active, no exit leg placed) and protects the other side. Oldest
+        brackets are reduced first. A bracket brought to zero is deactivated; one only partly
+        closed keeps watching the quantity still open, so its exit can't sell more than is held.
+        """
+        remaining = quantity
+        # `_bracket_orders` keeps insertion order, so this walks the oldest brackets first.
+        candidates = [
+            b for b in list(self._bracket_orders.values())
+            if b.active and not (b.sl_order_id or b.target_order_id)
+            and b.user_id == order.user_id and b.broker == order.broker
+            and b.symbol == order.symbol and (b.side or "").upper() not in ("", side)
+            and b.parent_order_id != order.oms_order_id
+        ]
+        for bracket in candidates:
+            if remaining <= 0:
+                break
+            closed = min(remaining, int(bracket.quantity))
+            bracket.quantity = int(bracket.quantity) - closed
+            remaining -= closed
+            if bracket.quantity <= 0:
+                bracket.active = False
+            await save_bracket_order(bracket)
+            logger.info(
+                "Bracket %s for parent %s reduced by %d (left %d) after opposite fill %s",
+                bracket.oms_order_id, bracket.parent_order_id, closed, bracket.quantity, order.oms_order_id,
+            )
+        return remaining
 
     async def _deactivate_bracket(self, parent_order_id: str) -> None:
         bracket = self._bracket_orders.get(parent_order_id)

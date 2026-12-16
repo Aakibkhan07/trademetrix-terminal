@@ -86,8 +86,13 @@ class TradeLedger:
     def _key(self, user_id: str, broker: str) -> str:
         return f"{user_id}:{broker}"
 
-    def add(self, trade: TradeRecord) -> None:
+    def add(self, trade: TradeRecord) -> bool:
         """Record one fill, ignoring a repeat of the same one.
+
+        Returns ``True`` when the fill was recorded and ``False`` when it was a repeat. The caller
+        uses that to decide whether to announce the trade: announcing a repeat is what doubled every
+        paper position (a 400-lot buy showed as 800 on the Paper Trading page), because the position
+        manager builds positions from the announcements, not from this ledger.
 
         A single paper fill was being recorded **twice**: once by the paper broker, under its own
         `client_order_id` (`paper_1_…`), and once by the execution manager, under the engine's
@@ -118,10 +123,11 @@ class TradeLedger:
                             "(already recorded as %s)",
                             trade.broker_order_id, trade.symbol, existing.trade_id,
                         )
-                        return
+                        return False
             bucket.append(trade)
             if len(bucket) > self._max_per_account:
                 del bucket[: len(bucket) - self._max_per_account]
+            return True
 
     def list(
         self,
@@ -205,7 +211,10 @@ class TradeManager:
         trade = self._build_trade(event)
         if trade is None:
             return
-        self._ledger.add(trade)
+        if not self._ledger.add(trade):
+            # Same fill seen again (paper broker and execution manager each report it). Saving or
+            # publishing it again would make the position manager count the quantity twice.
+            return
         if self._store is not None:
             try:
                 await self._store.save(trade)
