@@ -44,6 +44,8 @@ RR_TARGET_DEFAULT = 1.5
 QUOTE_CACHE_TTL = 2.0
 
 EXIT_SOURCES = frozenset({"bracket_sl", "bracket_target", "exit_sl", "exit_target"})
+#: how many times a bracket is re-armed after its exit order is rejected before giving up
+MAX_EXIT_RETRIES = 3
 
 TERMINAL_OMS_STATES = {
     OMSOrderState.FILLED,
@@ -152,6 +154,8 @@ class OrderManager:
         #: the broker rejected the token). Their paper-bracket refresh stops
         #: attempting Fyers; see the call site for the measurement that motivated it.
         self._paper_fyers_unusable: dict[str, bool] = {}
+        #: failed exit attempts per bracket, so a rejected exit is retried a few times, not forever
+        self._exit_failures: dict[str, int] = {}
 
     def _log_throttled(self, fmt: str, symbol: str, *args) -> None:
         """Rate-limit repeated warning logs per symbol (a dead token would
@@ -1123,6 +1127,34 @@ class OrderManager:
             )
         return remaining
 
+    async def _rearm_bracket_after_failed_exit(self, exit_order: OmniOrder) -> None:
+        """Put a bracket back on watch when the exit it placed did not go through.
+
+        `_place_exit` marks the bracket done as soon as the exit order is accepted into the
+        queue. When the broker then rejects it (a paper SELL refused for margin did exactly
+        this), the position stayed open with no stop-loss or target watching it. Re-arming
+        lets the next price check try the exit again.
+        """
+        for bracket in list(self._bracket_orders.values()):
+            if exit_order.oms_order_id not in (bracket.sl_order_id, bracket.target_order_id):
+                continue
+            failures = self._exit_failures.get(bracket.oms_order_id, 0) + 1
+            self._exit_failures[bracket.oms_order_id] = failures
+            if failures > MAX_EXIT_RETRIES:
+                logger.error(
+                    "Bracket %s exit failed %d times (last: %s); leaving it for manual action",
+                    bracket.oms_order_id, failures, exit_order.message,
+                )
+                continue
+            bracket.sl_order_id = ""
+            bracket.target_order_id = ""
+            bracket.active = True
+            await save_bracket_order(bracket)
+            logger.warning(
+                "Bracket %s re-armed: exit %s ended %s (%s)",
+                bracket.oms_order_id, exit_order.oms_order_id, exit_order.state.value, exit_order.message,
+            )
+
     async def _deactivate_bracket(self, parent_order_id: str) -> None:
         bracket = self._bracket_orders.get(parent_order_id)
         if not bracket or not bracket.active:
@@ -1358,6 +1390,13 @@ class OrderManager:
     def _record_terminal(self, order: OmniOrder) -> None:
         """Keep a short-lived record of terminal orders for synchronous callers."""
         self._completed[order.oms_order_id] = order
+        if order.source in EXIT_SOURCES and order.state in (
+            OMSOrderState.REJECTED, OMSOrderState.CANCELLED, OMSOrderState.EXPIRED,
+        ):
+            try:
+                fire_and_forget(self._rearm_bracket_after_failed_exit(order))
+            except RuntimeError:  # no running loop (sync tests)
+                pass
         if len(self._completed) > 200:
             self._completed.pop(next(iter(self._completed)), None)
         try:

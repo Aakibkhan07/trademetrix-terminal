@@ -127,3 +127,80 @@ async def test_other_symbols_and_users_are_untouched(mgr):
     await mgr._attach_auto_bracket(other)
     sides = sorted((b.user_id, b.side, b.quantity) for b in _active(mgr))
     assert sides == [("u1", "BUY", 400), ("u2", "SELL", 400)]
+
+
+# ── 3. closing a position needs no margin ─────────────────────────────────────
+
+def _paper_order(side: str, qty: int):
+    from core.models import Exchange, NormalizedOrder, OrderSide, OrderType, ProductType
+
+    return NormalizedOrder(symbol="BSE:SENSEX26D1784800PE", exchange=Exchange.BSE,
+                           side=OrderSide(side), order_type=OrderType.LIMIT,
+                           product=ProductType.INTRADAY, quantity=qty, price=1024.87,
+                           broker="paper", user_id="u1", is_paper=True)
+
+
+def _broker_holding(qty: int):
+    from paper.paper_broker import PaperBroker
+    from paper.models import PaperPosition
+
+    b = PaperBroker(user_id="u1")
+    b._account.available_margin = 114_560.0
+    if qty:
+        b._positions["BSE:SENSEX26D1784800PE"] = PaperPosition(
+            symbol="BSE:SENSEX26D1784800PE", quantity=qty,
+            buy_quantity=max(qty, 0), sell_quantity=max(-qty, 0))
+    return b
+
+
+@pytest.mark.asyncio
+async def test_selling_a_long_needs_no_margin():
+    """The real case: target exit of 400 needed 409,948 against 114,560 available."""
+    assert await _broker_holding(400)._check_margin(_paper_order("SELL", 400)) is True
+
+
+@pytest.mark.asyncio
+async def test_a_fresh_short_still_needs_margin():
+    assert await _broker_holding(0)._check_margin(_paper_order("SELL", 400)) is False
+
+
+@pytest.mark.asyncio
+async def test_only_the_part_past_the_holding_is_charged():
+    b = _broker_holding(400)
+    assert b._opening_quantity(_paper_order("SELL", 500)) == 100
+    assert b._opening_quantity(_paper_order("BUY", 100)) == 100
+
+
+# ── 4. a rejected exit puts the bracket back on watch ─────────────────────────
+
+@pytest.mark.asyncio
+async def test_rejected_exit_rearms_the_bracket(mgr):
+    from oms.models import OMSOrderState, OmniOrder
+
+    mgr._exit_failures.clear()
+    await mgr._attach_auto_bracket(_order("buy1", "BUY", 400))
+    [b] = _active(mgr)
+    b.target_order_id, b.active = "exit1", False
+
+    rejected = OmniOrder(oms_order_id="exit1", user_id="u1", broker="paper",
+                         symbol=b.symbol, side="SELL", quantity=400, source="exit_target",
+                         state=OMSOrderState.REJECTED, message="Insufficient margin")
+    await mgr._rearm_bracket_after_failed_exit(rejected)
+
+    assert b.active and not b.target_order_id and b.quantity == 400
+
+
+@pytest.mark.asyncio
+async def test_a_bracket_is_not_rearmed_forever(mgr):
+    from oms.manager import MAX_EXIT_RETRIES
+    from oms.models import OMSOrderState, OmniOrder
+
+    mgr._exit_failures.clear()
+    await mgr._attach_auto_bracket(_order("buy1", "BUY", 400))
+    [b] = _active(mgr)
+    for i in range(MAX_EXIT_RETRIES + 1):
+        b.target_order_id, b.active = f"exit{i}", False
+        await mgr._rearm_bracket_after_failed_exit(OmniOrder(
+            oms_order_id=f"exit{i}", user_id="u1", broker="paper", symbol=b.symbol,
+            side="SELL", quantity=400, source="exit_target", state=OMSOrderState.REJECTED))
+    assert not b.active, "a permanently failing exit must not place an order every 2 seconds"
