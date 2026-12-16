@@ -1,0 +1,156 @@
+"""Keeps the shared market-data feed running during market hours.
+
+Before this, the broker feed only started when a browser called
+``POST /marketdata/feed/start``. With nobody on a market page the feed was off: the
+price strip showed "--" and strategies that wait for ticks got none. Every page load
+also stopped and restarted the running feed, which Fyers answered with
+"Too many requests".
+
+The keeper owns the feed instead. Each pass, during market hours, it starts the feed
+if none is running, using the most recently refreshed broker login that still has a
+valid token. It only reads prices: it never places or changes an order.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from datetime import UTC, datetime, time as dtime, timedelta, timezone
+
+logger = logging.getLogger(__name__)
+
+IST = timezone(timedelta(hours=5, minutes=30), "IST")
+
+#: Start a little before the 09:15 open so the strip is live at the bell, and keep the
+#: feed going a few minutes after 15:30 for the closing prints.
+FEED_WINDOW_START = dtime(9, 0)
+FEED_WINDOW_END = dtime(15, 40)
+
+#: Brokers whose market-data feed the shared socket can run.
+FEED_BROKERS = ("fyers", "dhan")
+
+CHECK_INTERVAL_SEC = int(os.getenv("FEED_KEEPER_INTERVAL_SEC", "60"))
+
+
+def in_feed_window(now: datetime | None = None) -> bool:
+    ist = (now or datetime.now(UTC)).astimezone(IST)
+    if ist.weekday() >= 5:
+        return False
+    return FEED_WINDOW_START <= ist.time() <= FEED_WINDOW_END
+
+
+def default_feed_symbols() -> list[str]:
+    from routes.v1_marketdata import MAJOR_INDICES, MAJOR_STOCKS
+
+    return [s["symbol"] for s in MAJOR_INDICES + MAJOR_STOCKS]
+
+
+def _token_usable(row: dict, now: datetime) -> bool:
+    if not row.get("encrypted_access_token") and not (
+        row.get("broker") == "dhan" and row.get("encrypted_secret_key")
+    ):
+        return False
+    if row.get("is_active") is False:
+        return False
+    if str(row.get("token_status") or "").lower() in {"expired", "invalid", "revoked"}:
+        return False
+    expires = row.get("token_expires_at")
+    if expires:
+        try:
+            exp = datetime.fromisoformat(str(expires).replace("Z", "+00:00"))
+            if exp.tzinfo is None:
+                exp = exp.replace(tzinfo=UTC)
+            if exp <= now:
+                return False
+        except ValueError:
+            pass
+    return True
+
+
+def pick_feed_owner(rows: list[dict], now: datetime | None = None) -> tuple[str, str] | None:
+    """Return ``(user_id, broker)`` of the login the feed should use, or None.
+
+    ``FEED_OWNER_USER_ID`` pins one user when set. Otherwise the most recently updated
+    usable login wins, Fyers before Dhan when both were updated at the same moment.
+    """
+    now = now or datetime.now(UTC)
+    pinned = os.getenv("FEED_OWNER_USER_ID", "").strip()
+    usable = [
+        r for r in rows
+        if r.get("broker") in FEED_BROKERS
+        and _token_usable(r, now)
+        and (not pinned or r.get("user_id") == pinned)
+    ]
+    if not usable:
+        return None
+    usable.sort(
+        key=lambda r: (str(r.get("updated_at") or ""), r.get("broker") == "fyers"),
+        reverse=True,
+    )
+    best = usable[0]
+    return str(best["user_id"]), str(best["broker"])
+
+
+async def _load_credential_rows() -> list[dict]:
+    from core.db import async_supabase, get_supabase
+
+    supabase = get_supabase()
+    res = await async_supabase(
+        lambda: supabase.table("broker_credentials")
+        .select(
+            "user_id,broker,is_active,token_status,token_expires_at,updated_at,"
+            "encrypted_access_token,encrypted_secret_key"
+        )
+        .in_("broker", list(FEED_BROKERS))
+        .execute()
+    )
+    return list(res.data or [])
+
+
+async def ensure_feed_running(reason: str = "keeper") -> str | None:
+    """Start the shared feed if none is running. Returns the running broker, if any."""
+    from market.data_socket import shared_socket
+
+    running = shared_socket.running_feeds()
+    if running:
+        return running[0]
+
+    try:
+        rows = await _load_credential_rows()
+    except Exception as e:  # noqa: BLE001 - a DB blip must not kill the keeper
+        logger.warning("Feed keeper could not read broker logins: %s", e)
+        return None
+
+    owner = pick_feed_owner(rows)
+    if owner is None:
+        logger.info("Feed keeper: no broker login with a valid token, feed not started")
+        return None
+    user_id, broker = owner
+
+    from market.alert_checker import start_alert_checker
+
+    await start_alert_checker()
+    symbols = default_feed_symbols()
+    try:
+        await shared_socket.start_broker_feed(user_id=user_id, broker_type=broker, symbols=symbols)
+    except RuntimeError:
+        # Another caller started it between our check and now.
+        running = shared_socket.running_feeds()
+        return running[0] if running else None
+    logger.info("Feed keeper started %s market feed (%s) with %d symbols", broker, reason, len(symbols))
+    return broker
+
+
+async def run_forever() -> None:
+    logger.info("Market feed keeper running (every %ds, %s-%s IST on weekdays)",
+                CHECK_INTERVAL_SEC, FEED_WINDOW_START, FEED_WINDOW_END)
+    while True:
+        try:
+            if in_feed_window():
+                await ensure_feed_running()
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 - keep the loop alive
+            logger.warning("Feed keeper pass failed: %s", e)
+        await asyncio.sleep(CHECK_INTERVAL_SEC)

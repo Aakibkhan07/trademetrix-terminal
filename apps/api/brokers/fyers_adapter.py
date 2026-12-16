@@ -562,6 +562,41 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
             )
         return result
 
+    #: Index symbols Fyers streams. Sensex is a BSE index: the old list had
+    #: "NSE:SENSEX-INDEX", which matches nothing, so the real "BSE:SENSEX-INDEX" was sent
+    #: to the Yahoo fallback (now refused with HTTP 401) and Sensex never ticked.
+    FYERS_CORE_INDICES = frozenset({
+        "NSE:NIFTY50-INDEX", "NSE:NIFTYBANK-INDEX", "NSE:FINNIFTY-INDEX",
+        "NSE:MIDCPNIFTY-INDEX", "NSE:INDIAVIX-INDEX",
+        "BSE:SENSEX-INDEX", "BSE:BANKEX-INDEX",
+    })
+    #: Sector indices, subscribed in a separate request (see `_run_fyers_stream`).
+    FYERS_SECTOR_INDICES = frozenset({
+        "NSE:NIFTYIT-INDEX", "NSE:NIFTYPHARMA-INDEX", "NSE:NIFTYAUTO-INDEX",
+        "NSE:NIFTYFMCG-INDEX", "NSE:NIFTYMETAL-INDEX", "NSE:NIFTYREALTY-INDEX",
+        "NSE:NIFTYENERGY-INDEX", "NSE:NIFTYMEDIA-INDEX", "NSE:NIFTYPSUBANK-INDEX",
+        "NSE:NIFTYPVTBANK-INDEX",
+    })
+
+    @classmethod
+    def _split_ws_symbols(cls, symbols: list[str], ws_symbols: list[str]) -> tuple[list[str], list[str], list[str]]:
+        """Split into (main subscribe batch, sector-index batch, Yahoo fallback originals)."""
+        main: list[str] = []
+        sector: list[str] = []
+        yahoo: list[str] = []
+        for orig, fs in zip(symbols, ws_symbols):
+            if fs.endswith("-INDEX"):
+                if fs in cls.FYERS_CORE_INDICES:
+                    main.append(fs)
+                elif fs in cls.FYERS_SECTOR_INDICES:
+                    sector.append(fs)
+                else:
+                    logger.info("Fyers does not support %s — will use Yahoo fallback", fs)
+                    yahoo.append(orig)
+                continue
+            main.append(fs)
+        return main, sector, yahoo
+
     async def stream(self, symbols: list[str], on_tick: Callable[[Tick], None]) -> None:
         if not self._access_token:
             logger.warning("No access_token — falling back to Yahoo Finance streaming")
@@ -659,21 +694,22 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
         fyers_symbols = [self._ensure_fyers_symbol(s) for s in symbols]
         ws_symbols = [self._ws_symbol(s) for s in symbols]
         self._symbol_reverse_map = dict(zip(ws_symbols, symbols))
-        VALID_FYERS_INDICES = {"NSE:NIFTY50-INDEX", "NSE:NIFTYBANK-INDEX", "NSE:FINNIFTY-INDEX", "NSE:MIDCPNIFTY-INDEX", "NSE:SENSEX-INDEX"}
-        filtered = []
-        yahoo_fallback_symbols = []
-        for orig, fs in zip(symbols, ws_symbols):
-            if fs.endswith("-INDEX") and fs not in VALID_FYERS_INDICES:
-                logger.info("Fyers does not support %s — will use Yahoo fallback", fs)
-                yahoo_fallback_symbols.append(orig)
-                continue
-            filtered.append(fs)
-        if not filtered:
+        filtered, extra_indices, yahoo_fallback_symbols = self._split_ws_symbols(symbols, ws_symbols)
+        if not filtered and not extra_indices:
             logger.info("No Fyers-compatible symbols — using Yahoo fallback for all")
             await self._stream_yahoo(symbols, on_tick)
             return
-        ws.subscribe(symbols=filtered)
-        logger.info("Fyers DataSocket subscribed to %d symbols (filtered from %d)", len(filtered), len(fyers_symbols))
+        if filtered:
+            ws.subscribe(symbols=filtered)
+        # Sector indices go in their own request: Fyers rejects a whole subscribe request
+        # that names a symbol it does not know, and these are the likeliest to drift.
+        # Kept apart, a rejected sector index cannot take Nifty or Sensex down with it.
+        if extra_indices:
+            ws.subscribe(symbols=extra_indices)
+        logger.info(
+            "Fyers DataSocket subscribed to %d symbols + %d sector indices (from %d)",
+            len(filtered), len(extra_indices), len(fyers_symbols),
+        )
 
         async def run_yahoo_fallback():
             if yahoo_fallback_symbols:

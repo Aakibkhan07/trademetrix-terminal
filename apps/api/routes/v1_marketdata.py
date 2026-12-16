@@ -174,9 +174,18 @@ async def _drain_queue(websocket: WebSocket, queue: asyncio.Queue, cancel: async
 
 @router.post("/feed/start")
 async def start_market_feed(current_user: UserProfile = Depends(get_current_user)):
-    symbols = [s["symbol"] for s in MAJOR_INDICES + MAJOR_STOCKS]
+    """Make sure the shared feed is running.
 
-    await shared_socket.stop_all_feeds()
+    The feed is shared by every user and kept alive by `market.feed_keeper`. This call
+    used to stop and restart it on every page load, which dropped ticks for everyone
+    and made Fyers refuse new subscriptions ("Too many requests"). Now a running feed is
+    left alone; only a stopped one is started.
+    """
+    running = shared_socket.running_feeds()
+    if running:
+        return {"message": "Market feed already running", "broker": running[0]}
+
+    symbols = [s["symbol"] for s in MAJOR_INDICES + MAJOR_STOCKS]
     from market.alert_checker import start_alert_checker
     await start_alert_checker()
 
@@ -200,15 +209,20 @@ async def start_market_feed(current_user: UserProfile = Depends(get_current_user
             broker_type=broker_type,
             symbols=symbols,
         )
-        logger.info("Market feed started for user %s with %d symbols", current_user.id, len(symbols))
-        return {"message": "Market feed started", "broker": broker_type}
+    except RuntimeError:
+        running = shared_socket.running_feeds()
+        return {"message": "Market feed already running", "broker": running[0] if running else broker_type}
     except Exception as e:
         logger.error("Market feed failed: %s", e)
         raise HTTPException(status_code=502, detail=f"Market feed failed: {e}")
+    logger.info("Market feed started for user %s with %d symbols", current_user.id, len(symbols))
+    return {"message": "Market feed started", "broker": broker_type}
 
 
 @router.post("/feed/stop")
-async def stop_market_feed():
+async def stop_market_feed(current_user: UserProfile = Depends(get_current_user)):
+    # Signed-in users only: the feed is shared, so an anonymous call used to be able to
+    # switch prices off for everyone. The keeper starts it again in market hours.
     await shared_socket.stop_all_feeds()
     from market.alert_checker import stop_alert_checker
     await stop_alert_checker()
@@ -281,7 +295,6 @@ MAJOR_STOCKS = [
     {"symbol": "NSE:M&M-EQ", "name": "MAHINDRA & MAHINDRA", "type": "stock"},
     {"symbol": "NSE:NESTLEIND-EQ", "name": "NESTLE INDIA", "type": "stock"},
     {"symbol": "NSE:TATACONSUM-EQ", "name": "TATA CONSUMER", "type": "stock"},
-    {"symbol": "NSE:TATAMOTORS-EQ", "name": "TATA MOTORS", "type": "stock"},
     {"symbol": "NSE:TATASTEEL-EQ", "name": "TATA STEEL", "type": "stock"},
     {"symbol": "NSE:TECHM-EQ", "name": "TECH MAHINDRA", "type": "stock"},
 ]
