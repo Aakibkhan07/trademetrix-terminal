@@ -152,6 +152,10 @@ class BuyerBase(BaseStrategy):
         self._bt_instr = None
         self._five_buffer: list[Candle] = []
         self._last_rr: float = 3.0
+        #: Users who copied each open entry of this strategy, by option symbol. An exit
+        #: closes the copies of exactly the users who took the entry, so a user
+        #: assigned mid-trade never gets a sell with nothing to sell.
+        self._mirror_book: dict[str, list[str]] = {}
 
     @property
     def riskguard(self) -> Optional[RiskGuard]:
@@ -364,47 +368,106 @@ class BuyerBase(BaseStrategy):
         return lots, lots * lot_size, r_points
 
     def _get_rr(self) -> float:
-        import random
-        rr = random.uniform(self.bc.rr_min, self.bc.rr_max)
+        """Reward-to-risk multiple for the target, kept inside [rr_min, rr_max].
+
+        It was a random draw between rr_min and rr_max, so the same setup got a
+        different target each time and no backtest could be repeated. It is now the
+        configured rr_target, held to the 1:2 to 1:5 band the platform promises.
+        """
+        lo, hi = sorted((self.bc.rr_min, self.bc.rr_max))
+        rr = min(max(self.bc.rr_target, lo), hi)
         self._last_rr = round(rr, 2)
         return self._last_rr
+
+    async def _mirror_user_ids(self) -> list[str]:
+        """Users this strategy is assigned to, who copy its trades in paper."""
+        if self.bc.backtest_mode or not self.bc.strategy_id:
+            return []
+        try:
+            from core.db import async_supabase, get_supabase
+
+            sid = self.bc.strategy_id
+            rows = await async_supabase(
+                lambda: get_supabase().table("strategy_assignments")
+                .select("user_id")
+                .eq("strategy_key", sid)
+                .eq("active", True)
+                .eq("mirror_enabled", True)
+                .execute()
+            )
+            data = getattr(rows, "data", None) or []
+        except Exception as e:  # noqa: BLE001 - a lookup failure must not block the master trade
+            logger.warning("Mirror lookup failed for %s: %s", self.bc.strategy_id, e)
+            return []
+        owner = str(self.bc.user_id or "")
+        users: list[str] = []
+        for r in data:
+            uid = str(r.get("user_id") or "")
+            if uid and uid != owner and uid not in users:
+                users.append(uid)
+        return users
 
     async def _place_order(self, symbol: str, side: str, qty: int, tag: str, premium: float | None = None) -> None:
         if self.bc.backtest_mode:
             self._record_backtest_trade(symbol, side, qty, tag, premium)
             return
+        is_buy = side.upper() == "BUY"
+        if is_buy:
+            mirrors = await self._mirror_user_ids()
+        else:
+            mirrors = self._mirror_book.pop(symbol, [])
+        owner_ok = await self._submit_paper_order(self.bc.user_id, symbol, side, qty, tag)
+        filled_mirrors: list[str] = []
+        for uid in mirrors:
+            if await self._submit_paper_order(uid, symbol, side, qty, tag):
+                filled_mirrors.append(uid)
+        if is_buy and filled_mirrors:
+            self._mirror_book.setdefault(symbol, []).extend(filled_mirrors)
+        if owner_ok and not self.bc.backtest_mode:
+            copies = f"\ncopied for {len(filled_mirrors)} user(s)" if filled_mirrors else ""
+            await send_telegram_alert(
+                f"🟢 <b>Paper Trade</b>\n{self.bc.strategy_id}\n{symbol} {side} {qty}\ntag: {tag}{copies}"
+            )
+
+    async def _submit_paper_order(self, user_id: str, symbol: str, side: str, qty: int, tag: str) -> bool:
+        """Places one strategy order for ``user_id``, always as a paper trade.
+
+        Strategy orders never reach a broker: the platform is paper-only until broker
+        empanelment, and without is_paper the gate would route a user with an active
+        broker connection to that broker.
+        """
+        if not user_id:
+            return False
         order = NormalizedOrder(
             symbol=symbol,
-            exchange=Exchange.NFO,
+            exchange=Exchange.BSE if symbol.startswith("BSE:") else Exchange.NFO,
             side=OrderSide.BUY if side.upper() == "BUY" else OrderSide.SELL,
             order_type=OrderType.MARKET,
             product=ProductType.INTRADAY,
             quantity=qty,
             strategy_id=self.bc.strategy_id,
-            user_id=self.bc.user_id,
+            user_id=user_id,
             instrument_type=InstrumentType.OPT,
+            is_paper=True,
         )
         order.client_order_id = generate_client_order_id(
-            self.bc.user_id, symbol, side,
+            user_id, symbol, side,
             source="strategy", strategy_id=self.bc.strategy_id,
         )
         try:
-            result = await gate_execute_order(self.bc.user_id, order, source="strategy")
+            result = await gate_execute_order(user_id, order, source="strategy")
             if result.success:
                 logger.info(
-                    "Order placed: %s %d %s tag=%s status=%s",
-                    symbol, qty, side, tag, result.status,
+                    "Paper order placed: user=%s %s %d %s tag=%s status=%s",
+                    user_id, symbol, qty, side, tag, result.status,
                 )
-                if not self.bc.backtest_mode:
-                    await send_telegram_alert(
-                        f"🟢 <b>Trade Entry</b>\n{self.bc.strategy_id}\n{symbol} {side} {qty}\ntag: {tag}"
-                    )
-            else:
-                logger.warning(
-                    "Order failed: %s tag=%s msg=%s", symbol, tag, result.message,
-                )
-        except Exception as e:
-            logger.error("Order exception %s tag=%s: %s", symbol, tag, e)
+                return True
+            logger.warning(
+                "Paper order failed: user=%s %s tag=%s msg=%s", user_id, symbol, tag, result.message,
+            )
+        except Exception as e:  # noqa: BLE001 - one user's failure must not stop the others
+            logger.error("Paper order exception user=%s %s tag=%s: %s", user_id, symbol, tag, e)
+        return False
 
     async def _flatten(self, reason: str) -> None:
         if not self.pos:
@@ -572,6 +635,7 @@ class BuyerBase(BaseStrategy):
             "lot_size": self.lot_size,
             "step": self.step,
             "pos": pos,
+            "mirror_book": self._mirror_book,
         }
 
     def from_state(self, s: dict) -> None:
@@ -594,5 +658,7 @@ class BuyerBase(BaseStrategy):
         self.lot_size = self._instr.lot_size(self.bc.index) or cached_lot
         self.step = s.get("step", 0)
         self.pos = s.get("pos")
+        book = s.get("mirror_book") or {}
+        self._mirror_book = {str(k): [str(u) for u in v] for k, v in book.items() if isinstance(v, list)}
         if self.pos and self.pos.get("entry_ts"):
             self.pos["entry_ts"] = datetime.fromisoformat(self.pos["entry_ts"])

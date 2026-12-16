@@ -59,75 +59,63 @@ def _instrument_master_ready() -> bool:
     except Exception:  # noqa: BLE001 - a readiness probe must not raise
         return False
 
+def _cfg(strategy_id: str, key: str, index: str, **params) -> dict:
+    """One auto-started option-buying strategy, trading in paper on live data.
+
+    ``backtest_mode`` is False so entries and exits become real paper orders that
+    users see in Orders and Positions. They were True, so these strategies only
+    kept trades in memory and nothing ever reached a user's account.
+    """
+    base = {
+        "strategy_id": strategy_id,
+        "strategy_key": key,
+        "user_id": DEFAULT_USER_ID,
+        "index": index,
+        "backtest_mode": False,
+        "capital": 50000.0,
+        "risk_per_trade_pct": 1.0,
+        "max_outlay_pct": 10.0,
+        "itm_offset_steps": 0,
+        # Target 1:2 by default, inside the platform's 1:2 to 1:5 band; the trailing
+        # stop (breakeven at +1R, then a peak giveback) protects winners on the way.
+        "rr_target": 2.0,
+        "rr_min": 2.0,
+        "rr_max": 5.0,
+        "trail_giveback_pct": 25.0,
+    }
+    base.update(params)
+    return base
+
+
 AUTO_CONFIGS: dict[str, dict] = {
-    "B1-momentum": {
-        "strategy_id": "B1-momentum",
-        "strategy_key": "momentum_breakout_buyer",
-        "user_id": DEFAULT_USER_ID,
-        "index": "NIFTY",
-        "backtest_mode": True,
-        "capital": 50000.0,
-        "risk_per_trade_pct": 1.0,
-        "max_outlay_pct": 10.0,
-        "sl_pct": 10.0,
-        "rr_target": 1.5,
-        "itm_offset_steps": 0,
-        "vol_mult": 1.5,
-        "time_stop_min": 30,
-    },
-    "B2-trend-rider": {
-        "strategy_id": "B2-trend-rider",
-        "strategy_key": "trend_rider_buyer",
-        "user_id": DEFAULT_USER_ID,
-        "index": "NIFTY",
-        "backtest_mode": True,
-        "capital": 50000.0,
-        "risk_per_trade_pct": 1.0,
-        "max_outlay_pct": 10.0,
-        "sl_pct": 10.0,
-        "rr_target": 1.5,
-        "itm_offset_steps": 0,
-        "time_stop_min": 40,
-    },
-    "B3-straddle": {
-        "strategy_id": "B3-straddle",
-        "strategy_key": "long_straddle",
-        "user_id": DEFAULT_USER_ID,
-        "index": "NIFTY",
-        "backtest_mode": True,
-        "capital": 50000.0,
-        "risk_per_trade_pct": 1.0,
-        "max_outlay_pct": 10.0,
-        "itm_offset_steps": 0,
-        "time_stop_min": 45,
-        "combined_loss_pct": 10,
-        "leg_target_multiple": 1.2,
-    },
-    "HZ-nifty": {
-        "strategy_id": "HZ-nifty",
-        "strategy_key": "hero_zero",
-        "user_id": DEFAULT_USER_ID,
-        "index": "NIFTY",
-        "backtest_mode": True,
-        "capital": 50000.0,
-        "risk_per_trade_pct": 1.0,
-        "max_outlay_pct": 10.0,
-        "sl_pct": 40.0,
-        "rr_target": 3.5,
-    },
-    "HZ-sensex": {
-        "strategy_id": "HZ-sensex",
-        "strategy_key": "hero_zero",
-        "user_id": DEFAULT_USER_ID,
-        "index": "SENSEX",
-        "backtest_mode": True,
-        "capital": 50000.0,
-        "risk_per_trade_pct": 1.0,
-        "max_outlay_pct": 10.0,
-        "sl_pct": 40.0,
-        "rr_target": 3.5,
-    },
+    "B1-momentum": _cfg("B1-momentum", "momentum_breakout_buyer", "NIFTY",
+                        sl_pct=10.0, vol_mult=1.5, time_stop_min=30),
+    "B1-momentum-sensex": _cfg("B1-momentum-sensex", "momentum_breakout_buyer", "SENSEX",
+                               sl_pct=10.0, vol_mult=1.5, time_stop_min=30),
+    "B2-trend-rider": _cfg("B2-trend-rider", "trend_rider_buyer", "NIFTY",
+                           sl_pct=10.0, time_stop_min=40),
+    "B2-trend-rider-sensex": _cfg("B2-trend-rider-sensex", "trend_rider_buyer", "SENSEX",
+                                  sl_pct=10.0, time_stop_min=40),
+    "B3-straddle": _cfg("B3-straddle", "long_straddle", "NIFTY",
+                        time_stop_min=45, combined_loss_pct=10, leg_target_multiple=1.2),
+    "B3-straddle-sensex": _cfg("B3-straddle-sensex", "long_straddle", "SENSEX",
+                               time_stop_min=45, combined_loss_pct=10, leg_target_multiple=1.2),
+    "HZ-nifty": _cfg("HZ-nifty", "hero_zero", "NIFTY", sl_pct=40.0, rr_target=3.5),
+    "HZ-sensex": _cfg("HZ-sensex", "hero_zero", "SENSEX", sl_pct=40.0, rr_target=3.5),
 }
+
+#: Strategies that copy to assigned users, in the order a plan unlocks them. A plan
+#: that allows N strategies gets the first N (Monthly 2, Quarterly 4, Half-Yearly 8).
+PLAN_STRATEGY_ORDER: tuple[str, ...] = (
+    "B1-momentum",
+    "B2-trend-rider",
+    "B1-momentum-sensex",
+    "B2-trend-rider-sensex",
+    "HZ-nifty",
+    "HZ-sensex",
+    "B3-straddle",
+    "B3-straddle-sensex",
+)
 
 
 class BuyerStrategyRunner:
@@ -174,6 +162,16 @@ class BuyerStrategyRunner:
                     self._configs[sid] = cfg
                     self._indices[sid] = idx
         if self._active:
+            # The built-in strategies take their settings from this release, not from
+            # a cached copy: a cached config outlives a deploy by a day and kept
+            # yesterday's settings (backtest-only trading) running after the fix.
+            for sid, cfg in AUTO_CONFIGS.items():
+                if sid not in self._active:
+                    self._active.append(sid)
+                self._configs[sid] = cfg
+                self._indices[sid] = cfg.get("index", "NIFTY")
+                self._persist_config(sid)
+            self._persist_active()
             logger.info("Rehydrated %d buyer strategies from cache", len(self._active))
 
     def _bg(self, coro):
@@ -224,7 +222,7 @@ class BuyerStrategyRunner:
         if market_close:
             self._auto_activated_today = True
 
-        # Auto-activate all 3 strategies when market opens (once per day)
+        # Auto-activate the built-in strategies when market opens (once per day)
         if market_open and not self._auto_activated_today and not self._active:
             await self._auto_activate()
 
