@@ -259,6 +259,23 @@ async def start_market_feed(current_user: UserProfile = Depends(get_current_user
     return {"message": "Market feed started", "broker": broker_type}
 
 
+#: Symbols the status check reports on: the price strip's indices.
+_STATUS_SYMBOLS = [
+    "NSE:NIFTY50-INDEX", "NSE:NIFTYBANK-INDEX", "NSE:FINNIFTY-INDEX", "BSE:SENSEX-INDEX",
+    "NSE:INDIAVIX-INDEX", "NSE:NIFTYIT-INDEX", "NSE:NIFTYPHARMA-INDEX", "NSE:NIFTYAUTO-INDEX",
+]
+
+
+@router.get("/feed/status")
+async def market_feed_status(
+    symbols: str | None = Query(None),
+    current_user: UserProfile = Depends(get_current_user),
+):
+    """Whether prices are flowing: running feeds and how long ago each symbol ticked."""
+    syms = [s.strip() for s in symbols.split(",") if s.strip()] if symbols else _STATUS_SYMBOLS
+    return shared_socket.feed_status(syms[:50])
+
+
 @router.post("/feed/stop")
 async def stop_market_feed(current_user: UserProfile = Depends(get_current_user)):
     # Signed-in users only: the feed is shared, so an anonymous call used to be able to
