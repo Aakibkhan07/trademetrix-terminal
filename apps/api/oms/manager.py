@@ -43,6 +43,10 @@ SL_PCT_DEFAULT = 0.10
 RR_TARGET_DEFAULT = 1.5
 QUOTE_CACHE_TTL = 2.0
 
+def _is_index_symbol(symbol: str) -> bool:
+    return (symbol or "").upper().endswith("-INDEX")
+
+
 EXIT_SOURCES = frozenset({"bracket_sl", "bracket_target", "exit_sl", "exit_target", "squareoff"})
 #: how many times a bracket is re-armed after its exit order is rejected before giving up
 MAX_EXIT_RETRIES = 3
@@ -243,6 +247,20 @@ class OrderManager:
         self._add_order(order)
         await save_order(order)
         oms_metrics.record_submitted()
+
+        if _is_index_symbol(req.symbol):
+            # An index ("NSE:NIFTY50-INDEX") is a price, not a contract. Two such paper
+            # market orders sat PENDING in the demo for a day because nothing refused them.
+            order.state = OMSOrderState.REJECTED
+            order.error_code = "INVALID_SYMBOL"
+            order.message = "An index cannot be traded. Pick an option, future or stock."
+            order.updated_at = datetime.now(UTC)
+            oms_metrics.record_rejected()
+            await save_order(order)
+            await remove_order(oms_id)
+            self._record_terminal(order)
+            self._publish_event("OrderRejected", order)
+            return order
 
         queue_item = OrderQueueItem(
             oms_order_id=oms_id,
