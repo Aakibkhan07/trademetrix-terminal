@@ -915,6 +915,12 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
             symbol = msg.get("symbol", "")
             if not symbol:
                 return None
+            # Fyers also sends updates that carry no last price (depth or partial
+            # updates). Read as `ltp=0`, they reached candles, the price strip and paper
+            # mark-to-market as a real price of 0 — an opening range locked with low=0.00.
+            ltp = msg.get("ltp")
+            if ltp is None or float(ltp) <= 0:
+                return None
             inst = self._parse_instrument(symbol)
             return Tick(
                 symbol=symbol,
