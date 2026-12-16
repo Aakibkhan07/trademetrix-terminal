@@ -204,3 +204,52 @@ async def test_a_bracket_is_not_rearmed_forever(mgr):
             oms_order_id=f"exit{i}", user_id="u1", broker="paper", symbol=b.symbol,
             side="SELL", quantity=400, source="exit_target", state=OMSOrderState.REJECTED))
     assert not b.active, "a permanently failing exit must not place an order every 2 seconds"
+
+
+# ── 5. a doubled position restored from the checkpoint is corrected ──────────
+
+def _fill(boid: str, side: str = "BUY", qty: int = 400, price: float = 891.19, **over):
+    row = dict(user_id="u1", symbol="BSE:SENSEX26D1784800PE", side=side, quantity=qty,
+               filled_quantity=qty, average_price=price, broker_order_id=boid)
+    row.update(over)
+    return row
+
+
+def test_replay_counts_a_repeated_fill_row_once():
+    from execution_engine.persistence import _rebuild_paper_fifos
+
+    fifos = _rebuild_paper_fifos([_fill("paper_1"), _fill("paper_1")])
+    assert fifos["u1:paper:BSE:SENSEX26D1784800PE"].net_quantity == 400
+
+
+@pytest.mark.asyncio
+async def test_doubled_restore_is_corrected_and_others_are_left_alone():
+    from execution_engine import position_manager
+    from execution_engine.fifo import FifoLots
+    from execution_engine.persistence import reconcile_paper_positions
+    from execution_engine.positions import EnginePosition
+
+    doubled = "u1:paper:BSE:SENSEX26D1784800PE"
+    other = "u1:paper:NSE:NIFTY26D1624000CE"
+    saved = (dict(position_manager._fifos), dict(position_manager._positions))
+    try:
+        position_manager._fifos[doubled] = FifoLots.from_lots({"longs": [[400, 891.19], [400, 891.19]], "shorts": []})
+        position_manager._positions[doubled] = EnginePosition(user_id="u1", broker="paper",
+            symbol="BSE:SENSEX26D1784800PE", quantity=800, open_quantity=800, last_price=930.0)
+        # Engine holds 300, record says 100: not the doubling signature, so not touched.
+        position_manager._fifos[other] = FifoLots.from_lots({"longs": [[300, 100.0]], "shorts": []})
+
+        rows = [_fill("paper_1"), _fill("p2", symbol="NSE:NIFTY26D1624000CE", qty=100, price=100.0)]
+        q = AsyncMock(return_value=rows)
+        with patch("core.safe_query.async_safe_execute", q), patch("core.db.get_supabase"):
+            corrected = await reconcile_paper_positions()
+
+        assert corrected == 1
+        assert position_manager._fifos[doubled].net_quantity == 400
+        assert position_manager._positions[doubled].quantity == 400
+        assert position_manager._fifos[other].net_quantity == 300
+    finally:
+        position_manager._fifos.clear()
+        position_manager._fifos.update(saved[0])
+        position_manager._positions.clear()
+        position_manager._positions.update(saved[1])
