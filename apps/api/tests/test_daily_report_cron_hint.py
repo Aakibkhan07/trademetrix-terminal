@@ -89,6 +89,10 @@ class TestDailyReportCronHint:
         code = re.sub(r"/\*.*?\*/", "", source, flags=re.S)
         code = re.sub(r"//[^\n]*$", "", code, flags=re.M)
 
+        # The page is for traders and no longer shows operator setup; the API message above
+        # carries the hint. If a hint comes back to the page, it must meet the same properties.
+        if "curl" not in code:
+            return
         assert "-X POST" in code, "the page's cron hint does not use POST"
         assert "127.0.0.1:8000" not in code, "the page's cron hint still hardcodes localhost"
         assert "API_BASE" in code, (
