@@ -164,6 +164,32 @@ export interface BuyerStrategyStatus {
   config: Record<string, unknown>
 }
 
+export interface BuyerBacktestTrade {
+  symbol: string
+  side: string
+  qty: number
+  premium: number
+  tag: string
+  ts: string
+  pnl?: number
+  exit_tag?: string
+  exit_ts?: string
+}
+
+export interface BuyerBacktestResult {
+  symbol: string
+  strategy: string
+  days: number
+  total_pnl: number
+  return_pct: number
+  total_trades: number
+  winning_trades: number
+  losing_trades: number
+  win_rate: number
+  candles_analyzed: number
+  trades: BuyerBacktestTrade[]
+}
+
 export interface FyersHealthResult {
   id: string
   user_id: string
@@ -588,6 +614,8 @@ export const api = {
         request<{ message: string; strategy_id: string }>('/buyer-strategies/activate', { method: 'POST', body: data }),
       deactivate: (id: string) =>
         request<{ message: string }>(`/buyer-strategies/deactivate/${id}`, { method: 'POST' }),
+      backtest: (data: { strategy_key: string; symbol: string; exchange: string; days: number; initial_capital: number; config?: Record<string, unknown> }) =>
+        request<BuyerBacktestResult>('/buyer-strategies/backtest', { method: 'POST', body: { interval: '5m', ...data } }),
     },
     admins: {
       list: () => request<{ admins: { id: string; email: string; full_name: string; is_admin: boolean; role: string }[] }>('/admin/admins'),
