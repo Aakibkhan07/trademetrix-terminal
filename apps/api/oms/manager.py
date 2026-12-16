@@ -43,7 +43,7 @@ SL_PCT_DEFAULT = 0.10
 RR_TARGET_DEFAULT = 1.5
 QUOTE_CACHE_TTL = 2.0
 
-EXIT_SOURCES = frozenset({"bracket_sl", "bracket_target", "exit_sl", "exit_target"})
+EXIT_SOURCES = frozenset({"bracket_sl", "bracket_target", "exit_sl", "exit_target", "squareoff"})
 #: how many times a bracket is re-armed after its exit order is rejected before giving up
 MAX_EXIT_RETRIES = 3
 
@@ -1298,16 +1298,48 @@ class OrderManager:
                     price = quotes[0].last_price
         return price
 
+    def _paper_position_qty(self, bracket: BracketOrder) -> int | None:
+        """Signed quantity the paper book holds for this bracket's symbol (None if unknown)."""
+        if (bracket.broker or "").lower() != PAPER_BROKER:
+            return None
+        try:
+            from execution_engine import position_manager
+
+            pos = position_manager.get_position(bracket.user_id, PAPER_BROKER, bracket.symbol)
+        except Exception:
+            return None
+        if pos is None:
+            return 0
+        return int(pos.quantity) if pos.is_open else 0
+
     async def _place_exit(self, bracket: BracketOrder, leg: str, last: float) -> None:
         side = "SELL" if bracket.side == "BUY" else "BUY"
         level = bracket.stop_loss_price if leg == "SL" else bracket.target_price
         source = "exit_sl" if leg == "SL" else "exit_target"
+        # A paper bracket can outlive its position (closed by hand, by a strategy or by the
+        # square-off before the opposite-fill bookkeeping existed). Firing it then opens a
+        # new position the other way. Check the paper book first and never exit more than
+        # is held on the bracket's side.
+        held = self._paper_position_qty(bracket)
+        if held is not None:
+            held_on_side = held if bracket.side == "BUY" else -held
+            if held_on_side <= 0:
+                bracket.active = False
+                await save_bracket_order(bracket)
+                logger.warning(
+                    "Bracket %s disarmed: no %s position left in %s (paper book shows %d)",
+                    bracket.oms_order_id, bracket.side, bracket.symbol, held,
+                )
+                return
+            if held_on_side < int(bracket.quantity):
+                bracket.quantity = held_on_side
+        exchange = "BSE" if bracket.symbol.upper().startswith("BSE:") else "NSE"
         try:
             if leg == "TARGET":
                 order_type = "MARKET" if last > level * 1.02 else "LIMIT"
                 req = ExecutionRequest(
                     user_id=bracket.user_id, broker=bracket.broker,
-                    symbol=bracket.symbol, exchange="NSE",
+                    symbol=bracket.symbol, exchange=exchange,
                     side=side, order_type=order_type, product="INTRADAY",
                     quantity=bracket.quantity, price=0.0 if order_type == "MARKET" else level,
                     source=source,
@@ -1315,7 +1347,7 @@ class OrderManager:
             else:
                 req = ExecutionRequest(
                     user_id=bracket.user_id, broker=bracket.broker,
-                    symbol=bracket.symbol, exchange="NSE",
+                    symbol=bracket.symbol, exchange=exchange,
                     side=side, order_type="SL", product="INTRADAY",
                     quantity=bracket.quantity, price=level, trigger_price=level,
                     source=source,
