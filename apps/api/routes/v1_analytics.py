@@ -70,10 +70,14 @@ async def get_pnl(
     group_by: str | None = None,
     broker: str | None = None,
 ):
+    from application.services.position_service import paper_run_active
     from portfolio.manager import portfolio_manager
     from risk.helpers import compute_daily_pnl_fifo, get_active_broker
     try:
-        resolved = broker or await get_active_broker(current_user.id)
+        # During a paper run the P&L shown is the paper account's, as on Positions and Funds.
+        resolved = broker or (
+            "paper" if await paper_run_active(current_user.id) else await get_active_broker(current_user.id)
+        )
         if period == "1d":
             daily = await compute_daily_pnl_fifo(current_user.id, resolved)
             return {"pnl": {"daily": daily}, "period": period, "broker": resolved}

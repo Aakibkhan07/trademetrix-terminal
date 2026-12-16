@@ -27,6 +27,23 @@ from risk.helpers import get_active_broker
 logger = logging.getLogger(__name__)
 
 
+async def paper_run_active(user_id: str) -> bool:
+    """True when the user has a running PAPER strategy run.
+
+    During a paper run the account a screen shows is the paper book, whatever broker the
+    run names for prices.
+    """
+    row = await async_safe_single(
+        get_supabase().table("strategy_runs")
+        .select("mode")
+        .eq("user_id", user_id)
+        .eq("status", "running")
+        .eq("mode", "PAPER")
+        .limit(1)
+    )
+    return bool(row)
+
+
 class PositionService:
     # ── v1_portfolio: GET /api/v1/positions ──────────────────────────────
     async def get_positions_with_broker(self, user_id: str, broker: str | None = None) -> dict:
