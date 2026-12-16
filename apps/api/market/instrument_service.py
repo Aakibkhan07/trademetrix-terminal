@@ -7,6 +7,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Optional
 
+from core.constants import STRIKE_INTERVALS, get_weekly_expiry
 from market.option_chain import option_chain_engine
 
 logger = logging.getLogger(__name__)
@@ -47,12 +48,17 @@ class InstrumentService:
         index = index.upper()
         try:
             expiries = await option_chain_engine.get_expiries(index)
-            if expiries:
-                raw = expiries[0]
-                year = datetime.now(UTC).year
-                dt = datetime.strptime(f"{raw}{year}", "%d%b%Y")
-                if dt.date() < datetime.now(UTC).date():
-                    dt = dt.replace(year=year + 1)
+            today = datetime.now(UTC).date()
+            for raw in expiries or []:
+                dt = datetime.strptime(f"{raw}{today.year}", "%d%b%Y")
+                if dt.date() < today:
+                    # A code without a year that reads as months ago is next year's
+                    # (December -> January). One from the last few days has expired:
+                    # NSE keeps listing the day's expiry after the close, and moving
+                    # it a year ahead traded a contract that does not exist.
+                    if (today - dt.date()).days <= 180:
+                        continue
+                    dt = dt.replace(year=today.year + 1)
                 return dt.strftime("%d%b%Y").upper()
         except Exception as exc:
             logger.debug("Option chain expiry fallback for %s: %s", index, exc)
