@@ -495,7 +495,25 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
             broker=self.broker_name,
         )
 
+    # Fyers answers /data/quotes with 400 for more than 50 symbols in one request.
+    QUOTES_BATCH = 50
+
     async def get_quotes(self, symbols: list[str]) -> list[Quote]:
+        quotes: list[Quote] = []
+        missing: list[str] = []
+        for i in range(0, len(symbols), self.QUOTES_BATCH):
+            chunk = symbols[i:i + self.QUOTES_BATCH]
+            got = await self._fyers_quotes_chunk(chunk)
+            if got is None:
+                missing.extend(chunk)
+            else:
+                quotes.extend(got)
+        if missing:
+            from providers.yahoo import fetch_quotes
+            quotes.extend(await fetch_quotes(missing))
+        return quotes
+
+    async def _fyers_quotes_chunk(self, symbols: list[str]) -> list[Quote] | None:
         try:
             fyers_symbols = [self._ensure_fyers_symbol(s) for s in symbols]
             fyers_to_orig = dict(zip(fyers_symbols, symbols))
@@ -516,11 +534,10 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
                     quotes.append(self._normalize_quote(item, orig))
                 if quotes:
                     return quotes
-            logger.warning("Fyers quotes status=%d, falling back to Yahoo", resp.status_code)
+            logger.warning("Fyers quotes status=%d for %d symbols, falling back to Yahoo", resp.status_code, len(symbols))
         except Exception as e:
             logger.warning("Fyers quotes failed (%s), falling back to Yahoo", e)
-        from providers.yahoo import fetch_quotes
-        return await fetch_quotes(symbols)
+        return None
 
     async def get_historical(
         self, symbol: str, interval: str, start: str | None = None, end: str | None = None, range: str | None = None
