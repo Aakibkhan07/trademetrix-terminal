@@ -526,9 +526,12 @@ class BuyerBase(BaseStrategy):
 
     def get_backtest_results(self) -> dict:
         total_pnl = self._backtest_capital - self.bc.backtest_initial_capital
-        wins = [t for t in self._backtest_trades if t.get("pnl", 0) > 0]
-        losses = [t for t in self._backtest_trades if t.get("pnl", 0) < 0]
-        total_trades = len(self._backtest_trades)
+        # A trade is one entry and its exit. Both legs carry the P&L, so count
+        # only the entry (BUY) legs, or every trade is counted twice.
+        entries = [t for t in self._backtest_trades if t.get("side") == "BUY"]
+        wins = [t for t in entries if (t.get("pnl") or 0) > 0]
+        losses = [t for t in entries if (t.get("pnl") or 0) < 0]
+        total_trades = len(entries)
         return {
             "initial_capital": self.bc.backtest_initial_capital,
             "final_capital": round(self._backtest_capital, 2),
