@@ -410,3 +410,22 @@ class TestSquareOffInTrade:
             # 15:20 IST: square-off
             await s.on_candle(_make_candle(1, 1, 1, 1, 0, ts=datetime(2026, 12, 16, 9, 50, tzinfo=UTC)))
         hs.assert_awaited_with("square_off")
+
+
+@pytest.mark.asyncio
+async def test_backtest_trades_carry_the_candle_time_not_the_wall_clock():
+    from datetime import UTC
+
+    from strategies.momentum_buyer import MomentumBreakoutBuyer
+    s = MomentumBreakoutBuyer({"strategy_id": "m1", "user_id": "u1", "capital": 500000, "backtest_mode": True})
+    s.lot_size, s.step = 65, 50
+    s._is_kill_switched = AsyncMock(return_value=False)
+    # 04:00 UTC = 09:30 IST
+    with patch.object(s, "_on_15m", AsyncMock(return_value=None)), patch.object(s, "_manage", AsyncMock()):
+        await s.on_candle(_make_candle(1, 1, 1, 1, 0, ts=datetime(2026, 12, 16, 4, 0, tzinfo=UTC)))
+    s._record_backtest_trade("NSE:NIFTY2612326000CE", "BUY", 65, "entry", premium=100.0)
+    s._record_backtest_trade("NSE:NIFTY2612326000CE", "SELL", 65, "exit", premium=110.0)
+    buy, sell = s._backtest_trades[-2:]
+    assert buy["ts"].startswith("2026-12-16T09:30:00")
+    assert buy["exit_ts"].startswith("2026-12-16T09:30:00")
+    assert sell["pnl"] == 650.0

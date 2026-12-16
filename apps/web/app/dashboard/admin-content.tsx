@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic'
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { useApi } from '@/lib/use-api'
-import { api, AdminUser, AdminBroker, AdminOrder, AdminAuditEntry, AdminStats, AdminRiskSetting, BrokerMeta, FyersHealthResult, BuyerStrategyStatus } from '@/lib/api'
+import { api, AdminUser, AdminBroker, AdminOrder, AdminAuditEntry, AdminStats, AdminRiskSetting, BrokerMeta, FyersHealthResult, BuyerStrategyStatus, BuyerBacktestResult } from '@/lib/api'
 import { BrokerLogo } from '@/components/broker-logos'
 import { SkeletonBar } from '@/components/ui/skeleton'
 import { TierPill } from '@/components/ui/badge'
@@ -1339,7 +1339,17 @@ const BUYER_STRATEGY_OPTIONS = [
   { key: 'momentum_breakout_buyer', name: 'Momentum Breakout Buyer', tier: 'starter', desc: 'OR breakout + volume + premium management' },
   { key: 'trend_rider_buyer', name: 'Trend Rider Buyer', tier: 'pro', desc: 'EMA9/21 + VWAP + ADX + Supertrend trail' },
   { key: 'long_straddle', name: 'Long Straddle', tier: 'enterprise', desc: 'ATM CE+PE buy, IV gate, combined loss cap' },
+  { key: 'hero_zero', name: 'Hero Zero', tier: 'enterprise', desc: 'Cheap OTM option buy on expiry-day momentum' },
 ]
+
+/** "2026-12-16T09:30:00+05:30" -> "16 Dec 09:30" (the time as written, which is IST). */
+function btTime(ts?: string): string {
+  if (!ts) return '-'
+  const m = ts.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/)
+  if (!m) return ts
+  const mon = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(m[2]) - 1]
+  return `${Number(m[3])} ${mon} ${m[4]}:${m[5]}`
+}
 
 function BuyerStrategiesTab() {
   const [refreshKey, setRefreshKey] = useState(0)
@@ -1350,6 +1360,9 @@ function BuyerStrategiesTab() {
   const [index, setIndex] = useState('NIFTY')
   const [capital, setCapital] = useState('100000')
   const [targetDelta, setTargetDelta] = useState('')
+  const [btDays, setBtDays] = useState('10')
+  const [btRunning, setBtRunning] = useState(false)
+  const [bt, setBt] = useState<BuyerBacktestResult | null>(null)
 
   const strategies = data?.strategies || []
 
@@ -1369,6 +1382,25 @@ function BuyerStrategiesTab() {
     } catch (e: unknown) {
       setMsg({ text: e instanceof Error ? e.message : 'Activation failed', tone: 'error' })
     } finally { setActivating(false) }
+  }
+
+  const handleBacktest = async () => {
+    setBtRunning(true); setMsg(null); setBt(null)
+    try {
+      const cfg: Record<string, unknown> = { capital: Number(capital), risk_per_trade_pct: 1.0, max_outlay_pct: 10.0 }
+      if (targetDelta) cfg.target_delta = Number(targetDelta)
+      const res = await api.admin.buyerStrategies.backtest({
+        strategy_key: strategyKey,
+        symbol: index,
+        exchange: index === 'SENSEX' ? 'BSE' : 'NSE',
+        days: Math.max(1, Math.min(60, Number(btDays) || 10)),
+        initial_capital: Number(capital) || 100000,
+        config: cfg,
+      })
+      setBt(res)
+    } catch (e: unknown) {
+      setMsg({ text: e instanceof Error ? e.message : 'Backtest failed', tone: 'error' })
+    } finally { setBtRunning(false) }
   }
 
   const handleDeactivate = async (id: string) => {
@@ -1403,6 +1435,11 @@ function BuyerStrategiesTab() {
           <button className="t-btn t-btn-sm" onClick={handleActivate} disabled={activating} style={{ fontSize: 12 }}>
             {activating ? 'Activating...' : 'Activate'}
           </button>
+          <input className="t-input" type="number" value={btDays} onChange={e => setBtDays(e.target.value)}
+            aria-label="Backtest days" title="Backtest days" style={{ fontSize: 13, width: 64 }} />
+          <button className="t-btn t-btn-sm" onClick={handleBacktest} disabled={btRunning} style={{ fontSize: 12 }}>
+            {btRunning ? 'Backtesting...' : 'Backtest'}
+          </button>
         </div>
         {BUYER_STRATEGY_OPTIONS.filter(s => s.key === strategyKey).map(s => (
           <p key={s.key} style={{ fontSize: 12, color: 'var(--text-sub)', margin: 0 }}>{s.desc}</p>
@@ -1418,6 +1455,48 @@ function BuyerStrategiesTab() {
           </p>
         )}
       </div>
+
+      {bt && (
+        <div className="t-panel" style={{ padding: 16, marginBottom: 16 }}>
+          <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 15, margin: '0 0 8px', color: 'var(--text)' }}>
+            Backtest: {bt.strategy} on {bt.symbol}, last {bt.days} days
+          </h3>
+          <p style={{ fontSize: 13, margin: '0 0 10px', color: 'var(--text-sub)' }}>
+            {bt.total_trades} trades, {bt.win_rate}% won, P&amp;L{' '}
+            <span style={{ color: bt.total_pnl >= 0 ? 'var(--green)' : 'var(--red)', fontWeight: 600 }}>
+              {bt.total_pnl >= 0 ? '+' : ''}{bt.total_pnl.toFixed(2)}
+            </span>{' '}({bt.return_pct}%), {bt.candles_analyzed} candles. Times are IST.
+          </p>
+          {bt.trades.filter(t => t.side === 'BUY').length > 0 && (
+            <div style={{ overflowX: 'auto' }}>
+              <table className="t-table" style={{ fontSize: 12, width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr>
+                    {['Entry', 'Exit', 'Contract', 'Qty', 'Premium', 'Exit reason', 'P&L'].map(h => (
+                      <th key={h} style={{ padding: '4px 6px', textAlign: 'left', color: 'var(--text-sub)', fontSize: 11 }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {bt.trades.filter(t => t.side === 'BUY').map((t, i) => (
+                    <tr key={i} style={{ borderTop: '1px solid var(--border)' }}>
+                      <td style={{ padding: '4px 6px' }}>{btTime(t.ts)}</td>
+                      <td style={{ padding: '4px 6px' }}>{btTime(t.exit_ts)}</td>
+                      <td style={{ padding: '4px 6px', fontFamily: 'var(--font-mono)' }}>{t.symbol}</td>
+                      <td style={{ padding: '4px 6px' }}>{t.qty}</td>
+                      <td style={{ padding: '4px 6px' }}>{Number(t.premium).toFixed(2)}</td>
+                      <td style={{ padding: '4px 6px' }}>{t.exit_tag?.split(':').pop() || 'open'}</td>
+                      <td style={{ padding: '4px 6px', color: (t.pnl ?? 0) >= 0 ? 'var(--green)' : 'var(--red)' }}>
+                        {t.pnl == null ? '-' : t.pnl.toFixed(2)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
         <p className="t-sub" style={{ fontSize: 14, margin: 0 }}>Active Strategies</p>

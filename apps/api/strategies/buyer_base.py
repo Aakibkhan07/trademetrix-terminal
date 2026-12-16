@@ -242,6 +242,9 @@ class BuyerBase(BaseStrategy):
 
     async def on_candle(self, candle: Candle) -> Optional[SignalResult]:
         self._roll_day_if_needed(candle)
+        # Backtest trades are stamped with the candle's market time. They used the wall
+        # clock, so every trade in a report showed the moment the backtest was run.
+        self._bt_candle_ts = _candle_ist_datetime(candle)
         interval = getattr(candle, "interval", "") or ""
         if self.bc.use_5m_execution and interval == "5m":
             if self.phase == Phase.IN_TRADE:
@@ -453,6 +456,10 @@ class BuyerBase(BaseStrategy):
 
     # ---------- backtesting ----------
 
+    def _bt_ts(self) -> str:
+        ts = getattr(self, "_bt_candle_ts", None)
+        return ts.isoformat() if ts is not None else datetime.now(IST).isoformat()
+
     def _record_backtest_trade(self, symbol: str, side: str, qty: int, tag: str, premium: float | None = None) -> None:
         direction = side.upper()
         if premium is None:
@@ -471,7 +478,7 @@ class BuyerBase(BaseStrategy):
                     pnl = (premium - entry_premium) * qty
                     t["pnl"] = round(pnl, 2)
                     t["exit_tag"] = tag
-                    t["exit_ts"] = datetime.now().isoformat()
+                    t["exit_ts"] = self._bt_ts()
                     break
             self._backtest_capital += premium * qty
 
@@ -482,7 +489,7 @@ class BuyerBase(BaseStrategy):
             "premium": premium,
             "cost": cost,
             "tag": tag,
-            "ts": datetime.now().isoformat(),
+            "ts": self._bt_ts(),
             "phase": self.phase.value,
         }
         if pnl is not None:
