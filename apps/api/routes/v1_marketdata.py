@@ -25,13 +25,42 @@ _ws_connections_lock = asyncio.Lock()
 _MAX_WS_CONNECTIONS = 100
 
 
+#: How long a client without a session cookie has to send its `auth` message.
+_WS_AUTH_TIMEOUT_SEC = 5.0
+
+
+def _cookie_session_valid(websocket: WebSocket) -> bool:
+    for name in ("tm_session", "access_token"):
+        token = websocket.cookies.get(name)
+        if token and decode_access_token(token) is not None:
+            return True
+    return False
+
+
+async def _await_token_auth(websocket: WebSocket) -> bool:
+    """Accept the bearer token as the first message: {"action": "auth", "token": "..."}.
+
+    The web app and the API live on different sites, so browsers that block third-party
+    cookies (Safari, Brave, incognito, and the headless browser used for checks) never send
+    `tm_session` with the socket handshake. REST calls already fall back to the stored
+    bearer token; the socket refused anything but the cookie, so for those users the price
+    strip stayed on "--". The token goes in a message rather than the URL so it never lands
+    in access logs.
+    """
+    try:
+        raw = await asyncio.wait_for(websocket.receive_text(), timeout=_WS_AUTH_TIMEOUT_SEC)
+        msg = json.loads(raw)
+    except (asyncio.TimeoutError, ValueError, WebSocketDisconnect):
+        return False
+    if not isinstance(msg, dict) or msg.get("action") != "auth":
+        return False
+    token = msg.get("token")
+    return isinstance(token, str) and bool(token) and decode_access_token(token) is not None
+
+
 @router.websocket("/ws")
 async def marketdata_ws(websocket: WebSocket):
-    session_cookie = websocket.cookies.get("tm_session")
-    if not session_cookie or decode_access_token(session_cookie) is None:
-        logger.warning("WS rejected — missing/invalid tm_session cookie")
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Unauthorized")
-        return
+    cookie_ok = _cookie_session_valid(websocket)
 
     async with _ws_connections_lock:
         if len(_ws_connections) >= _MAX_WS_CONNECTIONS:
@@ -39,7 +68,6 @@ async def marketdata_ws(websocket: WebSocket):
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Too many connections")
             return
 
-    logger.info("WS client authenticated via tm_session cookie")
     current_task = asyncio.current_task()
     accepted = False
     drain_task = None
@@ -48,6 +76,18 @@ async def marketdata_ws(websocket: WebSocket):
         async with _ws_connections_lock:
             _ws_connections.add(current_task)
         await websocket.accept()
+        if cookie_ok:
+            logger.info("WS client authenticated via session cookie")
+        elif await _await_token_auth(websocket):
+            logger.info("WS client authenticated via token message")
+        else:
+            logger.warning("WS rejected — no valid session cookie or auth token")
+            try:
+                await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Unauthorized")
+            except Exception:  # noqa: BLE001 - the client may already be gone
+                pass
+            return
+        await websocket.send_json({"type": "authenticated"})
         accepted = True
         shared_socket.increment_connections()
         subscribed_symbols: set[str] = set()

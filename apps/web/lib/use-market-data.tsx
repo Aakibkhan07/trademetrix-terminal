@@ -1,7 +1,7 @@
 'use client'
 
 import { createContext, useContext, useEffect, useRef, useState, useCallback, type ReactNode } from 'react'
-import { api } from '@/lib/api'
+import { api, getAuthToken } from '@/lib/api'
 
 export interface TickData {
   symbol: string
@@ -106,6 +106,11 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
       ws.onopen = () => {
         setConnected(true)
         reconnectAttemptRef.current = 0
+        // The API is on another site, so browsers that block third-party cookies send no
+        // session cookie with this socket. Send the stored token first; the server reads
+        // it only when the cookie is missing.
+        const token = getAuthToken()
+        if (token) ws.send(JSON.stringify({ action: 'auth', token }))
         if (subscribedRef.current.size > 0) {
           ws.send(JSON.stringify({ action: 'subscribe', symbols: Array.from(subscribedRef.current) }))
         }

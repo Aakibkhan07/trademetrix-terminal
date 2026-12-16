@@ -66,6 +66,51 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
         self._subscribed_symbols: list[str] = []
         self._reconnect_attempts = 0
         self._ws_lock = threading.Lock()
+        # Symbols Fyers answered as invalid. Fyers refuses a whole subscribe request that
+        # names one unknown symbol, so a single stale symbol (a demerged stock left in a
+        # watchlist) silently cost every other symbol sent with it, Sensex options included.
+        self._invalid_ws_symbols: set[str] = set()
+        self._recent_sub_batches: list[list[str]] = []
+        self._resub_pending: list[str] = []
+        self._sub_state_lock = threading.Lock()
+
+    def _record_sub_batch(self, batch: list[str]) -> None:
+        with self._sub_state_lock:
+            self._recent_sub_batches.append(list(batch))
+            del self._recent_sub_batches[:-20]
+
+    def _note_sub_error(self, err) -> None:
+        """Remember symbols Fyers rejected and queue the rest of their batch again."""
+        if not isinstance(err, dict):
+            return
+        bad = err.get("invalid_symbols") or []
+        if not bad:
+            return
+        bad_set = {str(b) for b in bad}
+        with self._sub_state_lock:
+            self._invalid_ws_symbols.update(bad_set)
+            keep: list[list[str]] = []
+            for batch in self._recent_sub_batches:
+                if bad_set & set(batch):
+                    self._resub_pending.extend(s for s in batch if s not in self._invalid_ws_symbols)
+                else:
+                    keep.append(batch)
+            self._recent_sub_batches = keep
+            self._subscribed_symbols = [s for s in self._subscribed_symbols if s not in bad_set]
+        logger.warning("Fyers rejected %s; dropping it and re-subscribing the rest of its batch", sorted(bad_set))
+
+    def _flush_resub(self, ws) -> None:
+        with self._sub_state_lock:
+            pending = list(dict.fromkeys(s for s in self._resub_pending if s not in self._invalid_ws_symbols))
+            self._resub_pending = []
+        if not pending:
+            return
+        try:
+            ws.subscribe(symbols=pending)
+            self._record_sub_batch(pending)
+            logger.info("Fyers WS re-subscribed %d symbols after a rejected symbol", len(pending))
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Fyers WS re-subscribe failed: %s", e)
 
     async def _get_client(self):
         """Back-compat stub: transport owns the HTTP client now."""
@@ -139,15 +184,18 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
         new_ws: list[str] = []
         for s in symbols:
             fs = self._ws_symbol(s)
-            if fs in subscribed_ws:
+            if fs in subscribed_ws or fs in self._invalid_ws_symbols:
                 continue
             new_ws.append(fs)
             self._symbol_reverse_map[fs] = s
             self._subscribed_symbols.append(fs)
         if new_ws:
             ws.subscribe(symbols=new_ws)
+            self._record_sub_batch(new_ws)
             logger.info("Fyers WS subscribed to %d new symbols: %s", len(new_ws), new_ws)
         subscribed_ws.update(new_ws)
+        # A symbol Fyers rejected counts as handled, so callers stop retrying it.
+        subscribed_ws.update(self._invalid_ws_symbols)
         return [s for s in symbols if self._ws_symbol(s) not in subscribed_ws]
 
     def unsubscribe_symbols(self, symbols: list[str] | None = None) -> None:
@@ -647,6 +695,11 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
             loop.call_soon_threadsafe(queue.put_nowait, msg)
 
         def on_error(err):
+            if isinstance(err, dict) and err.get("type") == "sub" and err.get("invalid_symbols"):
+                # A subscribe refusal, not a connection failure: handled per symbol.
+                logger.error("Fyers WS SDK error: %s", err)
+                self._note_sub_error(err)
+                return
             with errors_lock:
                 errors.append(str(err))
             logger.error("Fyers WS SDK error: %s", err)
@@ -699,13 +752,16 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
             logger.info("No Fyers-compatible symbols — using Yahoo fallback for all")
             await self._stream_yahoo(symbols, on_tick)
             return
+        filtered = [s for s in filtered if s not in self._invalid_ws_symbols]
         if filtered:
             ws.subscribe(symbols=filtered)
+            self._record_sub_batch(filtered)
         # Sector indices go in their own request: Fyers rejects a whole subscribe request
         # that names a symbol it does not know, and these are the likeliest to drift.
         # Kept apart, a rejected sector index cannot take Nifty or Sensex down with it.
         if extra_indices:
             ws.subscribe(symbols=extra_indices)
+            self._record_sub_batch(extra_indices)
         logger.info(
             "Fyers DataSocket subscribed to %d symbols + %d sector indices (from %d)",
             len(filtered), len(extra_indices), len(fyers_symbols),
@@ -720,6 +776,7 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
 
         try:
             while self._running:
+                self._flush_resub(ws)
                 try:
                     msg = await asyncio.wait_for(queue.get(), timeout=1.0)
                     tick = self._parse_sdk_tick(msg)
