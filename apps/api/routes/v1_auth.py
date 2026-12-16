@@ -9,7 +9,7 @@ from pydantic import BaseModel, EmailStr
 from core.audit import record_audit
 from core.cache import cache
 from core.notifications import send_welcome_email
-from core.config import settings
+from core.config import dev_otp_allowed, settings
 from core.db import async_supabase, get_supabase
 from core.deps import _user_cache, get_capabilities, get_current_user
 from core.http_client import get_http_client
@@ -685,7 +685,7 @@ async def send_otp(req: SendOTPRequest):
 
     return {
         "message": "OTP sent successfully" if delivered else "OTP generated (email delivery pending)",
-        "dev_otp": otp_code if not delivered else None,
+        "dev_otp": otp_code if (not delivered and dev_otp_allowed()) else None,
         "exists": user_exists,
         "expires_in": _OTP_TTL_SECONDS,
         "delivered": delivered,
@@ -807,7 +807,7 @@ async def register_with_otp(req: RegisterWithOTPRequest):
 
     return {
         "message": "Account created. Check your email for the login code." if delivered else "Account created (email pending)",
-        "dev_otp": otp_code if not delivered else None,
+        "dev_otp": otp_code if (not delivered and dev_otp_allowed()) else None,
         "user_id": user_id,
         "expires_in": _OTP_TTL_SECONDS,
         "delivered": delivered,

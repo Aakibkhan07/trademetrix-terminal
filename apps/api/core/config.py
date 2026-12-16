@@ -58,6 +58,10 @@ class Settings(BaseSettings):
 
     dotenv_key: str = ""
     env: str = "development"
+    # Return the login code in the API response when email/SMS delivery fails. Only for a
+    # developer's own machine: with it on, anyone can sign in to any account by asking for a
+    # code. Ignored unless ENV is development/local/test.
+    expose_dev_otp: bool = False
     tradingview_webhook_secret: str = ""
     frontend_url: str = "https://ai.trademetrix.co"
     fyers_redirect_uri: str = ""
@@ -195,3 +199,9 @@ class Settings(BaseSettings):
 settings = Settings()
 
 STREAMING_SUPPORTED = {"fyers", "angelone", "dhan", "upstox"}
+
+
+def dev_otp_allowed() -> bool:
+    """True only when a developer has explicitly asked for login codes in API responses."""
+    return bool(settings.expose_dev_otp) and (settings.env or "").lower() in {"development", "dev", "local", "test"}
+
