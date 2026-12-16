@@ -568,6 +568,14 @@ class StrategyRuntimeManager:
             sid_str = record.spec.strategy_id
 
             if status == "running":
+                # A strategy has one run at a time. Every restart of the API resumes the
+                # strategy and lands here again, so an earlier row still marked running belongs
+                # to a process that is gone: close it before opening the new one. Without this
+                # each deploy added a "running" row and Analytics counted 28 runs for one strategy.
+                await async_supabase(lambda: supabase.table("strategy_runs").update({
+                    "status": "stopped",
+                    "stopped_at": utc_now(),
+                }).eq("strategy_id", sid_str).eq("status", "running").execute())
                 await async_supabase(lambda: supabase.table("strategy_runs").insert({
                     "user_id": uid_str,
                     "strategy_id": sid_str,
