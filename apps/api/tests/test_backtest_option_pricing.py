@@ -85,3 +85,18 @@ async def test_backtest_mode_skips_kill_switch_cache_and_alerts(monkeypatch) -> 
     assert await s._is_kill_switched() is False
     await s._persist()
     await s._send_radar_alert("x")
+
+
+def test_backtest_counts_each_trade_once() -> None:
+    from strategies.momentum_buyer import MomentumBreakoutBuyer
+
+    s = MomentumBreakoutBuyer({"strategy_id": "bt", "user_id": "u1", "index": "NIFTY", "backtest_mode": True})
+    s._record_backtest_trade("NSE:NIFTY26D0826100CE", "BUY", 65, "entry", premium=36.85)
+    s._record_backtest_trade("NSE:NIFTY26D0826100CE", "SELL", 65, "stop_loss", premium=21.0)
+    s._record_backtest_trade("NSE:NIFTY26D0826200CE", "BUY", 65, "entry", premium=30.0)
+    s._record_backtest_trade("NSE:NIFTY26D0826200CE", "SELL", 65, "target", premium=40.0)
+    r = s.get_backtest_results()
+    assert r["total_trades"] == 2
+    assert r["winning_trades"] == 1
+    assert r["losing_trades"] == 1
+    assert r["win_rate"] == 50.0
