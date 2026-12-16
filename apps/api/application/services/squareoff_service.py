@@ -25,6 +25,42 @@ AUTO_SQUAREOFF_GRACE_SECONDS = 45
 
 DEFAULT_DAYS = [0, 1, 2, 3, 4]
 
+INTRADAY_PRODUCTS = ("INTRADAY", "MIS")
+
+
+def _is_intraday(position: Any) -> bool:
+    return (getattr(position, "product", None) or "INTRADAY").upper() in INTRADAY_PRODUCTS
+
+
+async def notify_open_carry_positions(user_id: str, positions: list[Any]) -> None:
+    """Tell the user which delivery / carry-forward positions are still open before the close.
+
+    These are never squared off. The note goes to the in-app bell (tracker_notifications) and,
+    when the user has linked Telegram, to Telegram as well.
+    """
+    from core.telegram import telegram_gateway
+    from tracker import store
+
+    lines = []
+    for p in positions:
+        side = "Long" if p.quantity > 0 else "Short"
+        pnl = float(getattr(p, "unrealised_pnl", 0.0) or 0.0)
+        lines.append(
+            f"{p.symbol} ({p.product}) {side} {abs(p.quantity)} @ {float(p.average_price or 0):.2f}, "
+            f"unrealised P&L {pnl:+.2f}"
+        )
+    count = len(positions)
+    title = f"{count} delivery position{'s' if count != 1 else ''} still open"
+    body = "Still open going into the close and not squared off:\n" + "\n".join(lines)
+    try:
+        await store.add_notification(user_id, "position_update", title, body)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Carry position notification failed for %s: %s", user_id, e)
+    try:
+        await telegram_gateway.notify_user(user_id, f"{title}\n{body}")
+    except Exception as e:  # noqa: BLE001
+        logger.debug("Telegram carry update skipped for %s: %s", user_id, e)
+
 
 def coerce_days(value: object, default: list[int] | None = None) -> list[int]:
     """Normalise whatever the `days` column returned into a list of weekday integers.
@@ -72,7 +108,7 @@ def coerce_days(value: object, default: list[int] | None = None) -> list[int]:
 
 
 class SquareoffConfigModel:
-    def __init__(self, enabled: bool = False, time: str = "15:40", days: list[int] | None = None, user_id: str = ""):
+    def __init__(self, enabled: bool = False, time: str = "15:20", days: list[int] | None = None, user_id: str = ""):
         self.enabled = enabled
         self.time = time
         self.days = days or [0, 1, 2, 3, 4]
@@ -91,7 +127,7 @@ class SquareoffService:
             supabase.table(SQUAREOFF_TABLE).select("*").eq("user_id", user_id)
         )
         if not data:
-            return {"enabled": False, "time": "15:40", "days": [0, 1, 2, 3, 4]}
+            return {"enabled": False, "time": "15:20", "days": [0, 1, 2, 3, 4]}
         return {
             "enabled": data.get("enabled", False),
             "time": data.get("squareoff_time", "15:15"),
@@ -176,6 +212,9 @@ class SquareoffService:
     async def run_squareoff_for_user(self, user: UserProfile) -> None:
         """Scheduled square-off: closes the user's open intraday PAPER positions only.
 
+        Delivery and carry-forward positions (CNC, NRML) are never closed. The user gets a
+        notification instead, saying each one is still open going into the close.
+
         It used to read positions from the user's real broker account and send market
         exit orders there. The platform is paper-only until broker empanelment, and an
         unattended job must not act on a real account, so it now reads the paper book
@@ -185,12 +224,19 @@ class SquareoffService:
         from brokers.fyers_adapter import FyersAdapter
         from execution_engine import position_manager
 
+        carry = [
+            p for p in position_manager.get_positions(user.id, broker="paper")
+            if p.is_open and not _is_intraday(p)
+        ]
+        if carry:
+            await notify_open_carry_positions(user.id, carry)
+
         if AUTO_SQUAREOFF_GRACE_SECONDS:
             await asyncio.sleep(AUTO_SQUAREOFF_GRACE_SECONDS)
 
         positions = [
             p for p in position_manager.get_positions(user.id, broker="paper")
-            if p.is_open and (p.product or "INTRADAY").upper() in ("INTRADAY", "MIS")
+            if p.is_open and _is_intraday(p)
         ]
         if not positions:
             logger.info("Auto squareoff for %s: no open paper intraday positions", user.id)

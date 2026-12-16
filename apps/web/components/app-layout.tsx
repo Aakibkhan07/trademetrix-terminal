@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth-context'
 import { useTheme } from '@/lib/use-theme'
 import { useMarketData } from '@/lib/use-market-data'
 import { api } from '@/lib/api'
+import { tracker, type TrackerNotification } from '@/lib/tracker'
 import Logo from '@/components/logo'
 import StatusBar from '@/components/status-bar'
 import MarketTicker from '@/components/market-ticker'
@@ -140,11 +141,26 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const [searchLoading, setSearchLoading] = useState(false)
   const searchTimer = useRef<ReturnType<typeof setTimeout>>()
   const [notifOpen, setNotifOpen] = useState(false)
+  const [notifs, setNotifs] = useState<TrackerNotification[]>([])
+  const [unread, setUnread] = useState(0)
   const searchRef = useRef<HTMLInputElement>(null)
   const { theme, toggleTheme } = useTheme()
   const { connected } = useMarketData()
 
   const isAuthenticated = !!user
+
+  // The bell showed a fixed red dot and "No new notifications". It now reads the
+  // user's notes (fills, loss alerts, open delivery positions at the close).
+  useEffect(() => {
+    if (!user) return
+    let alive = true
+    const load = () => tracker.notifications()
+      .then(r => { if (alive) { setNotifs(r.items.slice(0, 5)); setUnread(r.unread) } })
+      .catch(() => {})
+    load()
+    const id = setInterval(load, 60_000)
+    return () => { alive = false; clearInterval(id) }
+  }, [user])
   const standalone = isStandalone(pathname)
 
   useEffect(() => {
@@ -510,7 +526,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
           {/* Notifications */}
           <div style={{ position: 'relative' }}>
-            <button onClick={(e) => { e.stopPropagation(); setNotifOpen(!notifOpen) }} aria-label="Notifications" aria-expanded={notifOpen} aria-controls="notifications-popover" style={{
+            <button onClick={(e) => {
+              e.stopPropagation()
+              const opening = !notifOpen
+              setNotifOpen(opening)
+              if (opening && unread > 0) {
+                setUnread(0)
+                tracker.markNotificationsRead().catch(() => {})
+              }
+            }} aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} aria-expanded={notifOpen} aria-controls="notifications-popover" style={{
               width: 26, height: 26, borderRadius: 'var(--radius-sm)',
               border: '1px solid var(--border)', background: 'transparent',
               color: 'var(--text-sub)', cursor: 'pointer',
@@ -522,15 +546,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-sub)'; e.currentTarget.style.borderColor = 'var(--border)' }}
             >
               🔔
-              <span style={{
-                position: 'absolute', top: 2, right: 2, width: 5, height: 5,
-                borderRadius: '50%', background: 'var(--red)',
-              }} />
+              {unread > 0 && (
+                <span style={{
+                  position: 'absolute', top: 2, right: 2, width: 5, height: 5,
+                  borderRadius: '50%', background: 'var(--red)',
+                }} />
+              )}
             </button>
             {notifOpen && (
               <div id="notifications-popover" role="menu" aria-label="Notifications" onClick={e => e.stopPropagation()} style={{
                 position: 'absolute', top: '100%', right: 0, marginTop: 4,
-                width: 240, background: 'var(--bg-2)',
+                width: 300, background: 'var(--bg-2)',
                 border: '1px solid var(--border)', borderRadius: 'var(--radius-md)',
                 boxShadow: 'var(--shadow-lg)',
                 zIndex: 100, overflow: 'hidden',
@@ -538,9 +564,25 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 <div style={{ padding: '8px 10px', borderBottom: '1px solid var(--border)' }}>
                   <div style={{ color: 'var(--text)', fontSize: 13, fontWeight: 600 }}>Notifications</div>
                 </div>
-                <div style={{ padding: '12px 10px', textAlign: 'center' }}>
-                  <span className="t-faint" style={{ fontSize: 12 }}>No new notifications</span>
-                </div>
+                {notifs.length === 0 ? (
+                  <div style={{ padding: '12px 10px', textAlign: 'center' }}>
+                    <span className="t-faint" style={{ fontSize: 12 }}>No notifications yet</span>
+                  </div>
+                ) : (
+                  <div style={{ maxHeight: 320, overflowY: 'auto' }}>
+                    {notifs.map(n => (
+                      <div key={n.id} style={{ padding: '8px 10px', borderBottom: '1px solid var(--border)' }}>
+                        <div style={{ color: 'var(--text)', fontSize: 12, fontWeight: 600 }}>{n.title}</div>
+                        {n.body && (
+                          <div className="t-faint" style={{ fontSize: 11, marginTop: 2, whiteSpace: 'pre-line' }}>{n.body}</div>
+                        )}
+                        <div className="t-faint" style={{ fontSize: 10, marginTop: 3 }}>
+                          {new Date(n.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <Link href="/alerts" style={{
                   display: 'block', padding: '6px 10px', borderTop: '1px solid var(--border)',
                   color: 'var(--cyan)', fontSize: 12, fontWeight: 600, textDecoration: 'none', textAlign: 'center',

@@ -60,8 +60,8 @@ class BuyerConfig:
     or_end: time = time(9, 30)
     last_entry: time = time(14, 30)
     #: IST. Was 15:40, after the 15:30 close: no candle arrives then, so open positions
-    #: were never squared off by the strategy. 15:15 is the usual intraday cut-off.
-    square_off: time = time(15, 15)
+    #: were never squared off by the strategy. 15:20 is the platform's intraday cut-off (Aakib, Dec 16).
+    square_off: time = time(15, 20)
     vol_mult: float = 1.5
     vol_lookback: int = 20
     itm_offset_steps: int = 0
