@@ -1,3 +1,5 @@
+import { friendlyStatusMessage } from './http-status'
+
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
 
 export function getAuthToken(): string | null {
@@ -390,7 +392,9 @@ async function request<T>(path: string, options: ApiOptions = {}): Promise<T> {
 
       let data: any
       const text = await res.text()
-      try { data = JSON.parse(text) } catch { data = { detail: text } }
+      // A non-JSON body is the hosting layer's own page (an HTML 502 while the API wakes
+      // up, for example). Showing it raw put a whole HTML document on the sign-in form.
+      try { data = JSON.parse(text) } catch { data = { detail: friendlyStatusMessage(res.status) } }
 
       const newCsrf = res.headers.get('X-CSRF-Token')
 
