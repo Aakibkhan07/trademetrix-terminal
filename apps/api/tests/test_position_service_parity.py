@@ -240,3 +240,42 @@ class TestAdminConsumer:
             body = await AdminService().list_positions(user_id="u1")
 
         assert body == {"positions": [], "count": 0}
+
+
+class TestPaperRunReadsPaperBook:
+    """A PAPER run that names a real broker (it supplies prices) still reads the paper book."""
+
+    @pytest.mark.asyncio
+    async def test_positions_use_paper_book_not_run_broker(self) -> None:
+        refresh = AsyncMock()
+        get_positions = AsyncMock(return_value=[])
+        with (
+            patch("application.services.position_service.async_safe_single",
+                  return_value={"mode": "PAPER", "broker": "fyers"}),
+            patch("portfolio.manager.portfolio_manager.refresh", refresh),
+            patch("portfolio.manager.portfolio_manager.get_positions", get_positions),
+        ):
+            await position_service.get_user_positions("w2-user")
+
+        refresh.assert_awaited_once_with("w2-user", "paper")
+        get_positions.assert_awaited_once_with("w2-user", "paper")
+
+    @pytest.mark.asyncio
+    async def test_funds_use_paper_book_not_run_broker(self) -> None:
+        from application.services.engine_service import EngineService
+
+        refresh = AsyncMock()
+        margin = MagicMock()
+        margin.model_dump.return_value = {"total_margin": 500000.0}
+        get_margin = AsyncMock(return_value=margin)
+        with (
+            patch("application.services.engine_service.async_safe_single",
+                  return_value={"mode": "PAPER", "broker": "fyers"}),
+            patch("portfolio.manager.portfolio_manager.refresh", refresh),
+            patch("portfolio.manager.portfolio_manager.get_margin", get_margin),
+        ):
+            funds = await EngineService().get_funds("w2-user")
+
+        refresh.assert_awaited_once_with("w2-user", "paper")
+        get_margin.assert_awaited_once_with("w2-user", "paper")
+        assert funds == {"total_margin": 500000.0}

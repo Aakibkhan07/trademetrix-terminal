@@ -264,7 +264,8 @@ class EngineService:
         )
         if paper_run:
             from portfolio.manager import portfolio_manager
-            broker = paper_run.get("broker", "paper")
+            # Paper funds come from the paper book, not the run's (price) broker.
+            broker = "paper"
             try:
                 await portfolio_manager.refresh(user_id, broker)
                 funds = await portfolio_manager.get_margin(user_id, broker)
