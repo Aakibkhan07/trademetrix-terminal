@@ -89,7 +89,7 @@ class HeroZero(BuyerBase):
                 step = self.step or STRIKE_INTERVALS.get(self.bc.index, 50)
                 atm = round(spot / step) * step
                 strike = atm + dist * step if cepe == "CE" else atm - dist * step
-                prem = await instrument_service.option_ltp(self.bc.index, expiry, strike, cepe)
+                prem = await self._instr.option_ltp(self.bc.index, expiry, strike, cepe)
                 if 5 <= prem < 100:
                     score = prem if cepe == "CE" and spot >= self.or_high else prem if cepe == "PE" and spot <= self.or_low else prem * 0.5
                     if score > best_score:
@@ -125,7 +125,7 @@ class HeroZero(BuyerBase):
             return
         if self.pos["entry_ts"] is None:
             self.pos["entry_ts"] = bar.timestamp
-        prem = await instrument_service.option_ltp(self.bc.index, self.pos["expiry"], self.pos["strike"], self.pos["cepe"])
+        prem = await self._instr.option_ltp(self.bc.index, self.pos["expiry"], self.pos["strike"], self.pos["cepe"])
         if prem <= 0:
             return
         self._current_premium = prem

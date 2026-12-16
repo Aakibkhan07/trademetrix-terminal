@@ -88,7 +88,7 @@ class MomentumBreakoutBuyer(BuyerBase):
         strike = await self._resolve_strike(spot, cepe)
         symbol = self._build_symbol(expiry, strike, cepe)
 
-        p0 = await instrument_service.option_ltp(self.bc.index, expiry, strike, cepe)
+        p0 = await self._instr.option_ltp(self.bc.index, expiry, strike, cepe)
         if p0 <= 0:
             logger.warning("Entry skip: zero LTP for %s", symbol)
             return
@@ -124,7 +124,7 @@ class MomentumBreakoutBuyer(BuyerBase):
             self.pos["entry_ts"] = bar.timestamp
 
         # Fetch current premium
-        prem = await instrument_service.option_ltp(
+        prem = await self._instr.option_ltp(
             self.bc.index, self.pos["expiry"], self.pos["strike"], self.pos["cepe"],
         )
         if prem <= 0:

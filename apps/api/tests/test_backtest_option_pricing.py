@@ -1,0 +1,69 @@
+"""Buyer backtests price options from the replayed index and India VIX, not the live chain."""
+from datetime import date, datetime
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from strategies.backtest_pricing import IST, BacktestInstruments, black_scholes, weekly_expiry_for
+
+
+def _live():
+    live = MagicMock()
+    live.lot_size.return_value = 65
+    live.strike_step.return_value = 50
+    live.option_symbol.side_effect = lambda i, e, k, t: f"{i}{e}{int(k)}{t}"
+    live.option_ltp = AsyncMock(side_effect=AssertionError("live chain must not be called"))
+    return live
+
+
+def test_black_scholes_put_call_parity() -> None:
+    s, k, t, r, v = 26000.0, 26000.0, 5 / 365, 0.065, 0.13
+    c = black_scholes(s, k, t, r, v, "CE")
+    p = black_scholes(s, k, t, r, v, "PE")
+    import math
+    assert abs((c - p) - (s - k * math.exp(-r * t))) < 1e-6
+    assert 100 < c < 250  # ATM Nifty weekly with 5 days left
+
+
+def test_weekly_expiry_rules() -> None:
+    tue = datetime(2026, 12, 15, 10, 0, tzinfo=IST)  # Tuesday
+    assert weekly_expiry_for("NIFTY", tue) == date(2026, 12, 15)
+    assert weekly_expiry_for("NIFTY", tue.replace(hour=15, minute=45)) == date(2026, 12, 22)
+    assert weekly_expiry_for("SENSEX", tue) == date(2026, 12, 17)  # Thursday
+
+
+@pytest.mark.asyncio
+async def test_prices_follow_spot_and_use_previous_day_vix() -> None:
+    bt = BacktestInstruments(_live(), {date(2026, 12, 4): 20.0, date(2026, 12, 7): 10.0})
+    bt.set_clock(datetime(2026, 12, 7, 9, 45, tzinfo=IST), 26000.0)  # Monday
+    exp = await bt.nearest_weekly_expiry("NIFTY")
+    assert exp == "08DEC2026"
+    assert await bt.option_iv("NIFTY", exp, 26000, "CE") == 20.0  # Friday's close, not Monday's
+    p1 = await bt.option_ltp("NIFTY", exp, 26000, "CE")
+    bt.set_clock(datetime(2026, 12, 7, 10, 30, tzinfo=IST), 26100.0)
+    p2 = await bt.option_ltp("NIFTY", exp, 26000, "CE")
+    assert p2 > p1 > 0
+    assert round(p1 / 0.05) * 0.05 == pytest.approx(p1)
+
+
+@pytest.mark.asyncio
+async def test_backtest_engine_never_touches_the_live_chain(monkeypatch) -> None:
+    import strategies.buyer_backtest as bb
+    from core.models import Candle, Exchange
+
+    live = _live()
+    monkeypatch.setattr("market.instrument_service.instrument_service", live)
+    eng = bb.BuyerBacktestEngine("momentum_breakout_buyer", {"strategy_id": "bt", "user_id": "u1",
+                                                             "index": "NIFTY", "capital": 100000})
+    assert eng.instance._instr is eng.pricer
+    eng.instance._riskguard = MagicMock()
+    eng.instance._is_kill_switched = AsyncMock(return_value=False)
+    candle = Candle(symbol="NIFTY", exchange=Exchange.NSE, interval="5m", open=1, high=1, low=1,
+                    close=26050.0, volume=1, timestamp=datetime(2026, 12, 8, 4, 0))
+    eng.instance._roll_day_if_needed = MagicMock()
+    eng.instance._on_15m = AsyncMock(return_value=None)
+    await eng.instance.on_candle(candle)
+    assert eng.pricer.spot == 26050.0
+    price = await eng.instance._instr.option_ltp("NIFTY", "09DEC2026", 26000, "CE")
+    assert price > 50
+    live.option_ltp.assert_not_called()

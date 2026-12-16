@@ -10,6 +10,37 @@ from strategies.buyer_backtest import BuyerBacktestEngine
 logger = logging.getLogger(__name__)
 
 
+async def _india_vix_closes(days: int, user_id: str) -> dict:
+    """Daily India VIX closes by IST date, used as the backtest's option volatility.
+
+    Empty when unavailable; the pricer then uses a fixed default and says so.
+    """
+    from datetime import date as _date
+
+    try:
+        rows = await fetch_historical_data(
+            symbol="NSE:INDIAVIX-INDEX", exchange="NSE", interval="1d", days=days + 10, user_id=user_id,
+        )
+    except Exception as e:  # noqa: BLE001
+        logger.info("India VIX history unavailable for backtest pricing: %s", e)
+        return {}
+    out: dict = {}
+    for r in rows or []:
+        ts = r.get("timestamp") if isinstance(r, dict) else getattr(r, "timestamp", None)
+        close = r.get("close") if isinstance(r, dict) else getattr(r, "close", None)
+        if not ts or not close:
+            continue
+        try:
+            d = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+            if d.tzinfo is not None:
+                from strategies.backtest_pricing import IST
+                d = d.astimezone(IST)
+            out[_date(d.year, d.month, d.day)] = float(close)
+        except ValueError:
+            continue
+    return out
+
+
 class BuyerStrategyService:
     async def activate(
         self,
@@ -108,7 +139,8 @@ class BuyerStrategyService:
         if not candles:
             raise ValueError(f"No real market data available for {symbol} ({interval}, {days}d)")
 
-        engine = BuyerBacktestEngine(strategy_key, merged_config, initial_capital)
+        vix_closes = await _india_vix_closes(days, user_id)
+        engine = BuyerBacktestEngine(strategy_key, merged_config, initial_capital, vix_closes=vix_closes)
         results = await engine.run(cast(list, candles))
 
         return {

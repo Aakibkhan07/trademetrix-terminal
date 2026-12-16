@@ -105,7 +105,9 @@ class TestBacktest:
         assert result["symbol"] == "NIFTY"
         assert result["strategy"] == "valid_key"
         assert result["total_trades"] == 5
-        mock_fetch.assert_awaited_once()
+        # Index candles, then India VIX for option pricing.
+        assert mock_fetch.await_count == 2
+        assert mock_fetch.await_args_list[1].kwargs["symbol"] == "NSE:INDIAVIX-INDEX"
         mock_engine.run.assert_awaited_once_with(candles)
 
     @pytest.mark.asyncio

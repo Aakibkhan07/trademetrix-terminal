@@ -96,7 +96,7 @@ class TrendRiderBuyer(BuyerBase):
         strike = await self._resolve_strike(spot, cepe)
         symbol = self._build_symbol(expiry, strike, cepe)
 
-        p0 = await instrument_service.option_ltp(self.bc.index, expiry, strike, cepe)
+        p0 = await self._instr.option_ltp(self.bc.index, expiry, strike, cepe)
         if p0 <= 0:
             return
 
@@ -130,7 +130,7 @@ class TrendRiderBuyer(BuyerBase):
         if self.pos["entry_ts"] is None:
             self.pos["entry_ts"] = bar.timestamp
 
-        prem = await instrument_service.option_ltp(
+        prem = await self._instr.option_ltp(
             self.bc.index, self.pos["expiry"], self.pos["strike"], self.pos["cepe"],
         )
         if prem <= 0:
