@@ -14,7 +14,7 @@ from typing import Optional
 from core.models import Candle
 from market.instrument_service import instrument_service
 from strategies.base import SignalResult
-from strategies.buyer_base import BuyerBase, Phase
+from strategies.buyer_base import BuyerBase, Phase, candle_ist_time
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +45,7 @@ class LongStraddle(BuyerBase):
                 self._entry_ts = pe["entry_ts"]
 
     async def _on_15m(self, candle: Candle) -> Optional[SignalResult]:
-        t = candle.timestamp.time()
+        t = candle_ist_time(candle)
         if await self._is_kill_switched():
             return await self._flatten_both("kill_switch")
         if t >= self.bc.square_off:

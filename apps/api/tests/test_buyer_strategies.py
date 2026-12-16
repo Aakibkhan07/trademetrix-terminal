@@ -328,3 +328,82 @@ class TestMomentumBreakoutBuyer:
                            ts=datetime(2026, 7, 7, 10, 0))
         await strategy._check_entry(bar)
         assert strategy.trades_today == 2
+
+
+class TestSessionClockAndDays:
+    """Live candles carry UTC timestamps; session times are IST."""
+
+    @pytest.fixture
+    def strategy(self):
+        from strategies.momentum_buyer import MomentumBreakoutBuyer
+        s = MomentumBreakoutBuyer({"strategy_id": "m1", "user_id": "u1", "capital": 500000})
+        s.lot_size = 65
+        s.step = 50
+        s.phase = Phase.BUILDING_OR
+        s._is_kill_switched = AsyncMock(return_value=False)
+        return s
+
+    def _utc(self, h, m, day=16):
+        from datetime import UTC
+        return datetime(2026, 12, day, h, m, tzinfo=UTC)
+
+    def test_candle_ist_time_converts_aware_and_keeps_naive(self):
+        from strategies.buyer_base import candle_ist_time
+        assert candle_ist_time(_make_candle(1, 1, 1, 1, 0, ts=self._utc(3, 50))) == time(9, 20)
+        assert candle_ist_time(_make_candle(1, 1, 1, 1, 0, ts=datetime(2026, 7, 7, 9, 20))) == time(9, 20)
+
+    async def test_utc_live_candles_build_and_lock_the_opening_range(self, strategy):
+        strategy.bc.use_5m_execution = False
+        await strategy.on_candle(_make_candle(24500, 24700, 24400, 24650, 0, ts=self._utc(3, 50)))
+        assert strategy.phase == Phase.BUILDING_OR
+        assert strategy.or_high == 24700.0
+        await strategy.on_candle(_make_candle(24650, 24680, 24600, 24620, 0, ts=self._utc(4, 5)))
+        assert strategy.phase == Phase.ARMED
+
+    async def test_mid_day_start_without_a_range_does_not_arm(self, strategy):
+        strategy.bc.use_5m_execution = False
+        # 13:00 IST: the first candle this instance ever sees.
+        await strategy.on_candle(_make_candle(24500, 24700, 24400, 24650, 0, ts=self._utc(7, 30)))
+        assert strategy.phase == Phase.DONE
+        assert strategy.trades_today == 0
+
+    async def test_square_off_uses_ist(self, strategy):
+        strategy.bc.use_5m_execution = False
+        strategy.phase = Phase.ARMED
+        with patch.object(strategy, "_handle_signal", AsyncMock(return_value=None)) as hs:
+            # 15:40 IST = 10:10 UTC
+            await strategy.on_candle(_make_candle(1, 1, 1, 1, 0, ts=self._utc(10, 10)))
+        hs.assert_awaited_with("square_off")
+
+    async def test_new_ist_day_starts_a_fresh_session(self, strategy):
+        strategy.bc.use_5m_execution = False
+        await strategy.on_candle(_make_candle(24500, 24700, 24400, 24650, 0, ts=self._utc(7, 30)))
+        assert strategy.phase == Phase.DONE
+        strategy.trades_today = 2
+        strategy.traded_dirs = {"CE"}
+        # 09:20 IST next day
+        await strategy.on_candle(_make_candle(24600, 24800, 24550, 24700, 0, ts=self._utc(3, 50, day=17)))
+        assert strategy.phase == Phase.BUILDING_OR
+        assert strategy.trades_today == 0
+        assert strategy.traded_dirs == set()
+        assert strategy.or_high == 24800.0
+
+
+class TestSquareOffInTrade:
+    async def test_in_trade_5m_candle_at_cutoff_squares_off(self):
+        from datetime import UTC
+        from strategies.momentum_buyer import MomentumBreakoutBuyer
+        s = MomentumBreakoutBuyer({"strategy_id": "m1", "user_id": "u1", "capital": 500000})
+        s.lot_size, s.step = 65, 50
+        s._is_kill_switched = AsyncMock(return_value=False)
+        s.phase = Phase.IN_TRADE
+        s._today_str = "20261216"
+        with patch.object(s, "_handle_signal", AsyncMock(return_value=None)) as hs, \
+             patch.object(s, "_manage", AsyncMock()) as mg:
+            # 15:10 IST: still managed normally
+            await s.on_candle(_make_candle(1, 1, 1, 1, 0, ts=datetime(2026, 12, 16, 9, 40, tzinfo=UTC)))
+            mg.assert_awaited()
+            hs.assert_not_awaited()
+            # 15:15 IST: square-off
+            await s.on_candle(_make_candle(1, 1, 1, 1, 0, ts=datetime(2026, 12, 16, 9, 45, tzinfo=UTC)))
+        hs.assert_awaited_with("square_off")
