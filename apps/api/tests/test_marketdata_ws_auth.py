@@ -118,3 +118,30 @@ def test_feed_status_reports_tick_age():
 
 def test_feed_status_endpoint_needs_sign_in():
     assert _client().get("/api/v1/marketdata/feed/status").status_code == 401
+
+
+def test_fyers_update_without_ltp_is_not_a_tick():
+    a = FyersAdapter()
+    assert a._parse_sdk_tick({"symbol": "NSE:NIFTY50-INDEX", "bid_price": 1.0}) is None
+    assert a._parse_sdk_tick({"symbol": "NSE:NIFTY50-INDEX", "ltp": 0}) is None
+    t = a._parse_sdk_tick({"symbol": "NSE:NIFTY50-INDEX", "ltp": 25705.1})
+    assert t is not None and t.last_price == 25705.1
+
+
+def test_candle_aggregator_ignores_zero_price_ticks():
+    from datetime import UTC, datetime
+
+    from core.models import Exchange, Tick
+    from market.candle_aggregator import CandleAggregator
+
+    agg = CandleAggregator("NSE:NIFTY50-INDEX", "5m")
+
+    def tick(p, minute):
+        return Tick(symbol="NSE:NIFTY50-INDEX", exchange=Exchange.NSE, last_price=p,
+                    timestamp=datetime(2026, 12, 16, 9, minute, tzinfo=UTC))
+
+    assert agg.add_tick(tick(25700, 0)) is None
+    assert agg.add_tick(tick(0, 1)) is None
+    assert agg.add_tick(tick(25690, 2)) is None
+    candle = agg.add_tick(tick(25710, 5))
+    assert candle is not None and candle.low == 25690 and candle.high == 25700

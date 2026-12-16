@@ -20,6 +20,9 @@ class CandleAggregator:
         self._count = 0
 
     def add_tick(self, tick: Tick) -> Candle | None:
+        if not tick.last_price or tick.last_price <= 0:
+            # A tick without a real price must not become a candle's low (or open).
+            return None
         ts = tick.timestamp.timestamp() if isinstance(tick.timestamp, datetime) else tick.timestamp
         period = int(ts / self.interval_seconds) * self.interval_seconds
 
