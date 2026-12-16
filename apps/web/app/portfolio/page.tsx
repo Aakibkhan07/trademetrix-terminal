@@ -4,10 +4,10 @@ import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useMarketData, type TickData } from '@/lib/use-market-data'
 import { usePolling } from '@/lib/use-polling'
-import { useOrders, usePositions } from '@/lib/queries/orders'
+import { useOrders } from '@/lib/queries/orders'
+import { paperBookFromFills, type Fill } from '@/lib/paper-book'
 import { useBrokerCredentials } from '@/lib/queries/misc'
 import { api } from '@/lib/api'
-import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '@/lib/auth-context'
 import { useUIStore } from '@/lib/stores/ui-store'
 import Logo from '@/components/logo'
@@ -59,8 +59,6 @@ export default function PortfolioPage() {
   const { ticks, subscribe } = useMarketData()
   const openQuickOrder = useUIStore(s => s.openQuickOrder)
   const { data: ordersData } = useOrders()
-  const { data: positionsData } = usePositions()
-  const { data: paperPositionsData } = useQuery({ queryKey: ['paperPositions'], queryFn: () => api.paper.positions(), refetchInterval: 15000, staleTime: 2000 })
   const { data: credsData } = useBrokerCredentials()
   const [watchItems, setWatchItems] = useState<WatchItem[]>([])
   const [customItems, setCustomItems] = useState<WatchItem[]>([])
@@ -69,10 +67,10 @@ export default function PortfolioPage() {
 
   useEffect(() => { setNow(new Date()) }, [])
 
-  const orders = (ordersData as { orders?: Order[] } | undefined)?.orders || []
-  const enginePositions = (positionsData as { positions?: Position[] } | undefined)?.positions || []
-  const paperPositions = (paperPositionsData as { positions?: Position[] } | undefined)?.positions || []
-  const positions = enginePositions.length > 0 ? enginePositions : paperPositions
+  const orders = useMemo(() => (ordersData as { orders?: Order[] } | undefined)?.orders || [], [ordersData])
+  // One book for the whole page: today's paper fills. The live broker's own positions
+  // are on the Dashboard; mixing them in here made the P&L and the positions disagree.
+  const positions = useMemo(() => paperBookFromFills(orders as Fill[]) as unknown as Position[], [orders])
   const credentials = (credsData as { credentials?: Credential[] } | undefined)?.credentials || []
 
   const tickChangePct = (t: TickData) => (typeof t.change_pct === 'number' ? t.change_pct : null)
@@ -137,34 +135,24 @@ export default function PortfolioPage() {
     return () => { cancelled = true }
   }, [subscribe])
 
-  const unrealisedPnl = useMemo(() => positions.reduce((s, p) => {
+  const openPnl = (p: Position) => {
     const q = positionQuote(p)
-    return s + (q ? p.quantity * (q.last_price - p.average_buy_price) : p.unrealised_pnl || 0)
-  }, 0), [positions, ticks, quotes])
+    if (!q || p.quantity === 0) return 0
+    return p.quantity > 0
+      ? p.quantity * (q.last_price - p.average_buy_price)
+      : Math.abs(p.quantity) * (p.average_sell_price - q.last_price)
+  }
 
-  const realisedToday = useMemo(() => {
-    const today = new Date().toDateString()
-    const fills = orders
-      .filter(o => o.status === 'FILLED' && o.filled_quantity > 0 && new Date(o.created_at).toDateString() === today)
-      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
-    const book = new Map<string, { qty: number; cost: number }>()
-    let total = 0
-    for (const o of fills) {
-      const b = book.get(o.symbol) || { qty: 0, cost: 0 }
-      const px = o.average_price || o.price || 0
-      if (o.side === 'BUY') { b.cost += px * o.filled_quantity; b.qty += o.filled_quantity }
-      else if (b.qty > 0) { total += (px - b.cost / b.qty) * o.filled_quantity }
-      book.set(o.symbol, b)
-    }
-    return total
-  }, [orders])
+  const unrealisedPnl = positions.reduce((s, p) => s + openPnl(p), 0)
+
+  const realisedToday = useMemo(() => positions.reduce((s, p) => s + (p.realised_pnl || 0), 0), [positions])
 
   const todayPnl = unrealisedPnl + realisedToday
-  const todayFills = orders.filter(o => new Date(o.created_at).toDateString() === new Date().toDateString()).length
+  const todayFills = orders.filter(o => o.status === 'FILLED' && o.is_paper !== false && new Date(o.created_at).toDateString() === new Date().toDateString()).length
 
   const openPositions = positions.filter(p => p.quantity !== 0)
   const closedPositions = positions.filter(p => p.quantity === 0)
-  const totalUnrealised = openPositions.reduce((s, p) => s + (p.unrealised_pnl || 0), 0)
+  const totalUnrealised = unrealisedPnl
   const totalRealised = positions.reduce((s, p) => s + (p.realised_pnl || 0), 0)
 
   const trades = orders
@@ -236,7 +224,7 @@ export default function PortfolioPage() {
               <div style={{ display: 'flex', gap: 14, fontSize: 13, flexWrap: 'wrap' }}>
                 <span className="t-faint">Unrealised <b className={unrealisedPnl >= 0 ? 't-up' : 't-down'}>{unrealisedPnl >= 0 ? '+' : '−'}₹{fmtMoney(Math.abs(unrealisedPnl))}</b></span>
                 <span className="t-faint">Realised today <b className={realisedToday >= 0 ? 't-up' : 't-down'}>{realisedToday >= 0 ? '+' : '−'}₹{fmtMoney(Math.abs(realisedToday))}</b></span>
-                <span className="t-faint">{positions.length} open · {todayFills} fills today</span>
+                <span className="t-faint">{openPositions.length} open · {todayFills} fills today</span>
               </div>
             </div>
           </div>
@@ -321,7 +309,7 @@ export default function PortfolioPage() {
 
         <div className="t-panel" style={{ padding: 0 }}>
           <div className="t-panel-header">
-            <h3 className="t-panel-title">Positions ({positions.length})</h3>
+            <h3 className="t-panel-title">Paper positions today ({positions.length})</h3>
             <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
               <span className="t-faint" style={{ fontSize: 12 }}>
                 Unrealised <b style={{ color: totalUnrealised >= 0 ? 'var(--text-green)' : 'var(--text-red)' }}>{totalUnrealised >= 0 ? '+' : ''}{totalUnrealised.toFixed(0)}</b>
@@ -341,23 +329,24 @@ export default function PortfolioPage() {
                   <table className="t-table">
                     <thead>
                       <tr>
-                        <th>Symbol</th><th className="num">Qty</th><th className="num">Buy</th>
+                        <th>Symbol</th><th className="num">Qty</th><th className="num">Entry</th>
                         <th className="num">LTP</th><th className="num">Chg%</th><th className="num">Unrealised P&L</th>
                       </tr>
                     </thead>
                     <tbody>
                       {openPositions.map(p => {
                         const q = positionQuote(p)
-                        const ltp = q?.last_price || p.average_buy_price || 0
-                        const pnl = q ? (p.quantity * (ltp - p.average_buy_price)) : (p.unrealised_pnl || 0)
+                        const entry = p.quantity > 0 ? p.average_buy_price : p.average_sell_price
+                        const ltp = q?.last_price || entry || 0
+                        const pnl = openPnl(p)
                         const chg = q?.change_pct ?? null
-                        const base = p.quantity * p.average_buy_price
+                        const base = Math.abs(p.quantity) * entry
                         const pnlPct = base !== 0 ? (pnl / base) * 100 : 0
                         return (
                           <tr key={p.symbol}>
                             <td style={{ fontWeight: 600, fontSize: 14 }}>{shortSymbol(p.symbol)}</td>
                             <td className="t-num">{p.quantity}</td>
-                            <td className="t-num">{(p.average_buy_price || 0).toFixed(1)}</td>
+                            <td className="t-num">{(entry || 0).toFixed(1)}</td>
                             <td className="t-num">{ltp > 0 ? ltp.toFixed(1) : '—'}</td>
                             <td className={`t-num ${chg !== null && chg !== undefined ? (chg >= 0 ? 't-up' : 't-down') : ''}`}>
                               {chg !== null && chg !== undefined ? `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%` : '—'}
