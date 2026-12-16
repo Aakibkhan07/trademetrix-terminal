@@ -46,6 +46,9 @@ export default function SettingsPage() {
   const { theme, toggleTheme } = useTheme()
   const [creds, setCreds] = useState<BrokerCred[]>([])
   const [strategies, setStrategies] = useState<AssignedStrategy[]>([])
+  // Strategies running right now, paper or live. The assigned list above is what the plan
+  // includes, so its length is not how many are active.
+  const [runningCount, setRunningCount] = useState(0)
   const [loading, setLoading] = useState(true)
   const [showPwModal, setShowPwModal] = useState(false)
   const [tgStatus, setTgStatus] = useState<TelegramStatus | null>(null)
@@ -72,6 +75,10 @@ export default function SettingsPage() {
       setStrategies((s as { strategies: AssignedStrategy[] }).strategies || [])
       if (errs.length > 0) setLoadError(`Could not load: ${errs.join(', ')}`)
     }).finally(() => { if (mountedRef.current) setLoading(false) })
+    api.builder.dashboard().then((d) => {
+      const entries = (d as { running?: { status?: string }[] }).running || []
+      if (mountedRef.current) setRunningCount(entries.filter((r) => r.status === 'running').length)
+    }).catch(() => {})
     api.notifications.telegramStatus().then((s) => {
       if (mountedRef.current) setTgStatus(s)
     }).catch(() => {})
@@ -211,8 +218,8 @@ export default function SettingsPage() {
           <p className="t-faint" style={{ margin: '0 0 12px', fontSize: 14 }}>{TIER_LIMITS[tier] || 'Custom plan'}</p>
           <div className="t-row" style={{ gap: 16 }}>
             <div style={{ flex: 1, textAlign: 'center', padding: '8px', background: 'var(--panel-2)', borderRadius: 6 }}>
-              <div style={{ fontSize: 24, fontWeight: 700 }}>{strategies.length}</div>
-              <div className="t-faint" style={{ fontSize: 12 }}>Active Strategies</div>
+              <div style={{ fontSize: 24, fontWeight: 700 }}>{runningCount}</div>
+              <div className="t-faint" style={{ fontSize: 12 }}>Running Strategies</div>
             </div>
             <div style={{ flex: 1, textAlign: 'center', padding: '8px', background: 'var(--panel-2)', borderRadius: 6 }}>
               <div style={{ fontSize: 24, fontWeight: 700 }}>{connectedCount}/{totalBrokers}</div>
@@ -262,11 +269,11 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {/* Active Strategies */}
+      {/* Strategies included in the plan */}
       {strategies.length > 0 && (
         <div className="t-panel" style={{ padding: 0 }}>
           <div className="t-panel-header">
-            <h3 className="t-panel-title">Active Strategies</h3>
+            <h3 className="t-panel-title">Strategies in Your Plan</h3>
             <a href="/strategies" className="t-btn t-btn-xs t-btn-ghost">View All</a>
           </div>
           <div className="t-panel-body">
