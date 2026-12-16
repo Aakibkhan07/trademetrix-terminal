@@ -1,9 +1,12 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { MONEYNESS_OPTIONS, marginLeg } from '@/lib/options-contracts'
+import { MONEYNESS_OPTIONS, groupExpiries, marginLeg } from '@/lib/options-contracts'
 import type { IndexKey, Moneyness } from '@/lib/options-contracts'
 import type { ChainData } from './types'
+
+/** Live orders stay off until broker empanelment; set NEXT_PUBLIC_LIVE_TRADING=on to allow them. */
+export const LIVE_TRADING_ENABLED = process.env.NEXT_PUBLIC_LIVE_TRADING === 'on'
 
 export interface OrderForm {
   index: IndexKey
@@ -51,9 +54,11 @@ export function OrderCard({ form, onChange, chain, spot, ltp, lotSize, margin, m
     setArmSide(null)
     onPlace(side)
   }
-  const expiries = chain?.expiries ?? []
-  const weekly = expiries[0] ?? '—'
-  const monthly = expiries[expiries.length - 1] ?? '—'
+  // Monthly is the last expiry of the nearest month, as the order is built
+  // (groupExpiries), not the farthest contract listed, which showed a June expiry in December.
+  const groups = groupExpiries(chain?.expiries ?? [])
+  const weekly = groups.weekly ?? '—'
+  const monthly = groups.monthly ?? '—'
 
   return (
     <div className="t-panel">
@@ -62,7 +67,7 @@ export function OrderCard({ form, onChange, chain, spot, ltp, lotSize, margin, m
         <span style={{ flex: 1 }} />
         <div className="t-chip-group">
           <button type="button" data-kb="mode-paper" className={`t-chip ${mode === 'paper' ? 'active' : ''}`} style={{ fontSize: 12 }} onClick={() => onMode('paper')}>PAPER</button>
-          <button type="button" data-kb="mode-live" className={`t-chip ${mode === 'live' ? 'active' : ''}`} style={{ fontSize: 12, color: mode === 'live' ? 'var(--red)' : undefined }} onClick={() => onMode('live')}>LIVE</button>
+          <button type="button" data-kb="mode-live" className={`t-chip ${mode === 'live' ? 'active' : ''}`} style={{ fontSize: 12, color: mode === 'live' ? 'var(--red)' : undefined, opacity: LIVE_TRADING_ENABLED ? 1 : 0.4, cursor: LIVE_TRADING_ENABLED ? undefined : 'not-allowed' }} disabled={!LIVE_TRADING_ENABLED} title={LIVE_TRADING_ENABLED ? undefined : 'Live trading opens after broker approval. Orders here are paper trades.'} onClick={() => onMode('live')}>LIVE</button>
         </div>
       </div>
 

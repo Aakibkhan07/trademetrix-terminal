@@ -9,7 +9,7 @@ import type { IndexKey, Moneyness } from '@/lib/options-contracts'
 import { IndexStrip } from '@/components/trade/index-strip'
 import { ChainPanel } from '@/components/trade/chain-panel'
 import type { ChainMetrics } from '@/components/trade/chain-panel'
-import { OrderCard } from '@/components/trade/order-card'
+import { LIVE_TRADING_ENABLED, OrderCard } from '@/components/trade/order-card'
 import type { OrderForm } from '@/components/trade/order-card'
 import { PresetsBar } from '@/components/trade/presets-bar'
 import { FillsTicker } from '@/components/trade/fills-ticker'
@@ -199,7 +199,7 @@ export default function TradePage() {
 
   // ---- live toggle ----
   const handleToggleLive = async () => {
-    if (mode === 'live') { setMode('paper'); return }
+    if (mode === 'live' || !LIVE_TRADING_ENABLED) { setMode('paper'); return }
     try {
       const status = await api.risk.liveStatus() as { is_live: boolean }
       if (status.is_live) setMode('live')
