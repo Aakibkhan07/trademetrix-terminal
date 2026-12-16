@@ -102,6 +102,8 @@ const ADMIN_SECTIONS = [
   },
 ]
 
+const MENU_HREFS = [...USER_SECTIONS, ...ADMIN_SECTIONS].flatMap(sec => sec.items.map(i => i.href.split('?')[0]))
+
 const STANDALONE_PAGES = ['/', '/auth', '/auth/callback', '/onboarding', '/status']
 const STANDALONE_PREFIXES = ['/portal']
 const ADMIN_ROUTE_RE = /^\/admin(\/|$)|\/dashboard(\/|$)/
@@ -252,7 +254,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       return pathname === base && wanted !== '' && wanted === currentTab
     }
     if (href === '/dashboard') return pathname === '/dashboard' || pathname.startsWith('/admin/')
-    return pathname === href || pathname.startsWith(href + '/')
+    if (pathname === href) return true
+    if (!pathname.startsWith(href + '/')) return false
+    // A deeper menu link that matches wins, so Builder lights up alone on
+    // /strategies/builder instead of together with Strategies.
+    return !MENU_HREFS.some(h => h !== href && h.startsWith(href + '/') && (pathname === h || pathname.startsWith(h + '/')))
   }
 
   return (
