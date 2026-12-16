@@ -8,7 +8,7 @@ from pydantic import BaseModel, field_validator
 
 from core.audit import record_audit
 from core.cache import cache
-from core.config import settings
+from core.config import dev_otp_allowed, settings
 
 logger = logging.getLogger(__name__)
 from core.db import async_supabase, get_supabase
@@ -105,7 +105,10 @@ async def send_otp(req: SendOTPRequest):
 
     if not delivered:
         logger.warning("OTP delivery failed for %s", req.email)
-        return {"message": f"OTP delivery unavailable — dev code: {code}. Valid 5 min.", "exists": bool(user), "dev_otp": code, "delivered": False}
+        resp = {"message": "We couldn't send the login code. Please try again in a minute.", "exists": bool(user), "delivered": False}
+        if dev_otp_allowed():
+            resp["dev_otp"] = code
+        return resp
     record_audit(AuditLogEntry(
         user_id=user["id"] if user else "",
         action="send_otp",
@@ -165,11 +168,13 @@ async def register_with_otp(req: RegisterWithOTPRequest):
 
     if not delivered:
         logger.warning("Registration OTP delivery failed for %s", req.email)
-        return {
-            "message": f"Account created. OTP delivery unavailable — dev code: {code}. Valid 5 min.",
-            "dev_otp": code,
+        resp = {
+            "message": "Account created, but we couldn't send the login code. Please request a new one.",
             "delivered": False,
         }
+        if dev_otp_allowed():
+            resp["dev_otp"] = code
+        return resp
     if req.referral_code:
         referrer = await async_supabase(lambda: supabase.table("profiles").select("id").eq("referral_code", req.referral_code.upper()).maybe_single().execute())
         if referrer.data and referrer.data["id"] != user_id:
