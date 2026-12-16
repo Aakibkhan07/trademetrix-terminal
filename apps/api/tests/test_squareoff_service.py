@@ -45,7 +45,7 @@ class TestGetConfig:
     async def test_returns_defaults_when_not_found(self, svc, mock_supabase, mock_async_safe_single) -> None:
         mock_async_safe_single.return_value = None
         result = await svc.get_config("u1")
-        assert result == {"enabled": False, "time": "15:40", "days": [0, 1, 2, 3, 4]}
+        assert result == {"enabled": False, "time": "15:20", "days": [0, 1, 2, 3, 4]}
 
 
 class TestSetConfig:
@@ -189,7 +189,7 @@ class TestRunSquareoffForUser:
             patch("application.services.squareoff_service.execute_order", new_callable=AsyncMock) as mock_exec,
         ):
             await svc.run_squareoff_for_user(user)
-        pm.get_positions.assert_called_once_with("u1", broker="paper")
+        pm.get_positions.assert_called_with("u1", broker="paper")
         engine_cls.assert_not_called()
         mock_exec.assert_not_awaited()
 
@@ -204,11 +204,14 @@ class TestRunSquareoffForUser:
             patch("execution_engine.position_manager", pm),
             patch("application.services.squareoff_service.ExecutionEngine") as engine_cls,
             patch("application.services.squareoff_service.execute_order", new_callable=AsyncMock) as mock_exec,
+            patch("application.services.squareoff_service.notify_open_carry_positions", new_callable=AsyncMock) as notify,
         ):
             mock_exec.return_value = MagicMock(status="filled", message="")
             await svc.run_squareoff_for_user(user)
 
         engine_cls.assert_not_called()
+        notify.assert_awaited_once()
+        assert [p.symbol for p in notify.await_args.args[1]] == ["NSE:RELIANCE-EQ"]
         assert mock_exec.await_count == 2
         orders = [c.args[1] for c in mock_exec.await_args_list]
         assert all(o.is_paper for o in orders)
@@ -266,6 +269,46 @@ class TestScheduler:
         assert svc._task is None
         svc.stop_scheduler()
         assert svc._task is None
+
+
+class TestCarryNotification:
+    @pytest.mark.asyncio
+    async def test_writes_in_app_note_and_tries_telegram(self) -> None:
+        from application.services.squareoff_service import notify_open_carry_positions
+
+        pos = MagicMock()
+        pos.symbol, pos.product, pos.quantity = "NSE:RELIANCE-EQ", "CNC", 10
+        pos.average_price, pos.unrealised_pnl = 1250.5, 42.0
+        with (
+            patch("tracker.store.add_notification", new_callable=AsyncMock) as add,
+            patch("core.telegram.telegram_gateway.notify_user", new_callable=AsyncMock) as tg,
+        ):
+            await notify_open_carry_positions("u1", [pos])
+        add.assert_awaited_once()
+        uid, kind, title, body = add.await_args.args
+        assert (uid, kind) == ("u1", "position_update")
+        assert title == "1 delivery position still open"
+        assert "NSE:RELIANCE-EQ (CNC) Long 10 @ 1250.50" in body and "+42.00" in body
+        tg.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_only_carry_positions_trigger_note(self, svc) -> None:
+        intraday = MagicMock(symbol="NSE:NIFTY2612326000CE", quantity=75, product="INTRADAY", is_open=True)
+        pm = MagicMock()
+        pm.get_positions.return_value = [intraday]
+        pm.get_position.return_value = intraday
+        user = MagicMock()
+        user.id = "u1"
+        with (
+            patch("application.services.squareoff_service.AUTO_SQUAREOFF_GRACE_SECONDS", 0),
+            patch("execution_engine.position_manager", pm),
+            patch("application.services.squareoff_service.execute_order", new_callable=AsyncMock) as mock_exec,
+            patch("application.services.squareoff_service.notify_open_carry_positions", new_callable=AsyncMock) as notify,
+        ):
+            mock_exec.return_value = MagicMock(status="filled", message="")
+            await svc.run_squareoff_for_user(user)
+        notify.assert_not_awaited()
+        mock_exec.assert_awaited_once()
 
 
 class TestLoopUsesIst:

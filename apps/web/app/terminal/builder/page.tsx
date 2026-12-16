@@ -156,7 +156,7 @@ const DEFAULT_FORM: BuilderForm = {
   index_symbol: 'NIFTY',
   underlying_from: 'cash',
   entry_time: '09:15',
-  exit_time: '15:15',
+  exit_time: '15:20',
   days_of_week: [1, 2, 3, 4, 5],
   overall_sl_type: null,
   overall_sl_value: null,

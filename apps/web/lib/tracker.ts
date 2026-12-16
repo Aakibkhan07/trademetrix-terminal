@@ -62,7 +62,7 @@ export interface TrackerPosition {
 
 export interface TrackerNotification {
   id: string
-  kind: 'fill' | 'loss_alert' | 'trades_alert' | 'sync' | 'announcement'
+  kind: 'fill' | 'loss_alert' | 'trades_alert' | 'sync' | 'announcement' | 'position_update'
   title: string
   body: string
   read_at: string | null

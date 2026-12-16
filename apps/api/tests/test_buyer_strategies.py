@@ -404,6 +404,9 @@ class TestSquareOffInTrade:
             await s.on_candle(_make_candle(1, 1, 1, 1, 0, ts=datetime(2026, 12, 16, 9, 40, tzinfo=UTC)))
             mg.assert_awaited()
             hs.assert_not_awaited()
-            # 15:15 IST: square-off
+            # 15:15 IST: still managed
             await s.on_candle(_make_candle(1, 1, 1, 1, 0, ts=datetime(2026, 12, 16, 9, 45, tzinfo=UTC)))
+            hs.assert_not_awaited()
+            # 15:20 IST: square-off
+            await s.on_candle(_make_candle(1, 1, 1, 1, 0, ts=datetime(2026, 12, 16, 9, 50, tzinfo=UTC)))
         hs.assert_awaited_with("square_off")
