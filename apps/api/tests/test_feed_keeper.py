@@ -126,5 +126,5 @@ def test_sensex_streams_from_fyers_not_yahoo():
     assert "BSE:SENSEX-INDEX" in main
     assert "NSE:INDIAVIX-INDEX" in main
     assert "NSE:RELIANCE-EQ" in main
-    assert sector == ["NSE:NIFTYIT-INDEX"]
-    assert yahoo == ["NSE:NIFTYGSEC-INDEX"]
+    assert sector == ["NSE:NIFTYIT-INDEX", "NSE:NIFTYGSEC-INDEX"]
+    assert yahoo == []

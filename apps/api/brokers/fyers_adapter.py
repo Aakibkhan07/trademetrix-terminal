@@ -619,7 +619,8 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
         "NSE:MIDCPNIFTY-INDEX", "NSE:INDIAVIX-INDEX",
         "BSE:SENSEX-INDEX", "BSE:BANKEX-INDEX",
     })
-    #: Sector indices, subscribed in a separate request (see `_run_fyers_stream`).
+    #: Sector indices known to stream. Every non-core index goes in the separate request
+    #: (see `_split_ws_symbols`); this list documents the ones confirmed live on Dec 16, 2026.
     FYERS_SECTOR_INDICES = frozenset({
         "NSE:NIFTYIT-INDEX", "NSE:NIFTYPHARMA-INDEX", "NSE:NIFTYAUTO-INDEX",
         "NSE:NIFTYFMCG-INDEX", "NSE:NIFTYMETAL-INDEX", "NSE:NIFTYREALTY-INDEX",
@@ -637,11 +638,11 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
             if fs.endswith("-INDEX"):
                 if fs in cls.FYERS_CORE_INDICES:
                     main.append(fs)
-                elif fs in cls.FYERS_SECTOR_INDICES:
-                    sector.append(fs)
                 else:
-                    logger.info("Fyers does not support %s — will use Yahoo fallback", fs)
-                    yahoo.append(orig)
+                    # Any other index goes in the separate batch. The Yahoo fallback no longer
+                    # answers (HTTP 401), so sending an index there meant it never priced; if
+                    # Fyers rejects one, `_note_sub_error` drops just that symbol.
+                    sector.append(fs)
                 continue
             main.append(fs)
         return main, sector, yahoo
