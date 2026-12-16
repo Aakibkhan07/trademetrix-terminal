@@ -345,15 +345,20 @@ class OptionChainEngine:
             raw_options = chain.get("optionsChain", [])
             raw_expiry_data = chain.get("expiryData", [])
 
-            expiries = []
+            # Nearest first. Fyers does not promise an order for expiryData, and the UI takes
+            # the first code as the nearest expiry and finds the monthly by walking forward.
+            dated: list[tuple[datetime.datetime, str]] = []
+            undated: list[str] = []
             for e in raw_expiry_data:
                 if isinstance(e, dict):
                     date_str = e.get("date", "")
                     try:
                         dt = datetime.datetime.strptime(date_str, "%d-%m-%Y")
-                        expiries.append(dt.strftime("%d%b").upper())
+                        dated.append((dt, dt.strftime("%d%b").upper()))
                     except Exception:
-                        expiries.append(date_str.replace("-", "").upper())
+                        undated.append(date_str.replace("-", "").upper())
+            dated.sort(key=lambda pair: pair[0])
+            expiries = [label for _, label in dated] + undated
 
             by_strike: dict[int, dict[str, dict]] = {}
             for row in raw_options:
