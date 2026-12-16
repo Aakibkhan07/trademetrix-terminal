@@ -30,6 +30,22 @@ CANDLE_INTERVAL = "5m"
 DEFAULT_USER_ID = settings.default_buyer_user_id
 
 
+def _feed_keys(index_symbol: str) -> tuple[str, ...]:
+    """Symbols a buyer strategy listens on for ``index_symbol`` ticks.
+
+    The broker feed publishes index ticks under the broker's spot symbol
+    (``NSE:NIFTY50-INDEX``, ``BSE:SENSEX-INDEX``), and the shared socket routes a
+    tick only to listeners of that exact symbol. Listening on the bare name alone
+    ("NIFTY") meant no live tick ever reached a buyer strategy. The bare name is kept
+    for feeds that publish it.
+    """
+    from market.fyers_symbols import INDEX_SPOT
+
+    bare = (index_symbol or "").strip()
+    spot = INDEX_SPOT.get(bare.upper())
+    return (spot, bare) if spot and spot != bare else (bare,)
+
+
 def _instrument_master_ready() -> bool:
     """True once the instrument master that lot sizes come from is installed.
 
@@ -304,13 +320,14 @@ class BuyerStrategyRunner:
             return
 
         aggregator = CandleAggregator(index_symbol, CANDLE_INTERVAL)
+        subscribe_keys = _feed_keys(index_symbol)
         live_feed_active = False
 
         dropped_ticks = 0
 
         async def tick_handler(tick: Tick) -> None:
             nonlocal dropped_ticks
-            if tick.symbol == index_symbol or tick.symbol.endswith(f":{index_symbol}"):
+            if tick.symbol in subscribe_keys or tick.symbol.endswith(f":{index_symbol}"):
                 try:
                     await asyncio.wait_for(tick_queue.put(tick), timeout=1)
                 except asyncio.QueueFull:
@@ -320,8 +337,9 @@ class BuyerStrategyRunner:
                 except asyncio.TimeoutError:
                     dropped_ticks += 1
 
-        shared_socket.subscribe(index_symbol, tick_handler)
-        logger.info("Buyer runner subscribed to %s for %s", index_symbol, strategy_id)
+        for key in subscribe_keys:
+            shared_socket.subscribe(key, tick_handler)
+        logger.info("Buyer runner subscribed to %s for %s", "/".join(subscribe_keys), strategy_id)
 
         try:
             while not stop_event.is_set():
@@ -344,7 +362,8 @@ class BuyerStrategyRunner:
         except Exception as e:
             logger.exception("Buyer feed loop error for %s: %s", strategy_id, e)
         finally:
-            shared_socket.unsubscribe(index_symbol, tick_handler)
+            for key in subscribe_keys:
+                shared_socket.unsubscribe(key, tick_handler)
             try:
                 await instance.on_stop()
             except Exception as e:
