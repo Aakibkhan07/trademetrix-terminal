@@ -160,11 +160,17 @@ class BuyerBase(BaseStrategy):
         return self._riskguard
 
     async def _send_radar_alert(self, detail: str) -> None:
+        if self.bc.backtest_mode:
+            return
         await send_telegram_alert(
             f"📡 <b>Radar — {self.name}</b>\n{self.bc.strategy_id}\n{detail}"
         )
 
     async def _is_kill_switched(self) -> bool:
+        # A replay of history has no kill switch; asking the database on every candle
+        # made a 10-day backtest take minutes and time out in the browser.
+        if self.bc.backtest_mode:
+            return False
         rg = self.riskguard
         if rg:
             return await rg.get_kill_switch_status()
@@ -539,6 +545,8 @@ class BuyerBase(BaseStrategy):
     # ---------- persistence ----------
 
     async def _persist(self) -> None:
+        if self.bc.backtest_mode:
+            return  # backtest state lives in memory; a cache write per candle only slows it
         if not self._today_str or not self.bc.strategy_id:
             return
         state = self.to_state()

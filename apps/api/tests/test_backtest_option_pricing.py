@@ -67,3 +67,21 @@ async def test_backtest_engine_never_touches_the_live_chain(monkeypatch) -> None
     price = await eng.instance._instr.option_ltp("NIFTY", "09DEC2026", 26000, "CE")
     assert price > 50
     live.option_ltp.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_backtest_mode_skips_kill_switch_cache_and_alerts(monkeypatch) -> None:
+    import strategies.buyer_base as base
+    from strategies.momentum_buyer import MomentumBreakoutBuyer
+
+    s = MomentumBreakoutBuyer({"strategy_id": "bt", "user_id": "u1", "index": "NIFTY", "backtest_mode": True})
+    cache = MagicMock()
+    cache.set = AsyncMock(side_effect=AssertionError("no cache writes in a backtest"))
+    monkeypatch.setattr(base, "cache", cache)
+    tg = AsyncMock(side_effect=AssertionError("no alerts in a backtest"))
+    monkeypatch.setattr(base, "send_telegram_alert", tg)
+    s._today_str = "20261208"
+    s._riskguard = MagicMock(get_kill_switch_status=AsyncMock(side_effect=AssertionError("no DB")))
+    assert await s._is_kill_switched() is False
+    await s._persist()
+    await s._send_radar_alert("x")
