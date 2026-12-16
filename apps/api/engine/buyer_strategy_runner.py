@@ -29,6 +29,20 @@ CANDLE_INTERVAL = "5m"
 
 DEFAULT_USER_ID = settings.default_buyer_user_id
 
+
+def _instrument_master_ready() -> bool:
+    """True once the instrument master that lot sizes come from is installed.
+
+    A buyer strategy resolves its lot size once, in on_start, and stops for the day
+    when it cannot. The master is downloaded in the background after boot (about 20
+    seconds on the demo), so a strategy started earlier always found no lot size.
+    """
+    try:
+        from market.dhan_instruments import dhan_instrument_provider
+        return dhan_instrument_provider.is_loaded()
+    except Exception:  # noqa: BLE001 - a readiness probe must not raise
+        return False
+
 AUTO_CONFIGS: dict[str, dict] = {
     "B1-momentum": {
         "strategy_id": "B1-momentum",
@@ -111,6 +125,7 @@ class BuyerStrategyRunner:
         self._indices: dict[str, str] = {}
         self._auto_activated_today: bool = False
         self._auto_today_str: str = ""
+        self._waiting_logged: bool = False
 
     async def start(self):
         if self._running:
@@ -197,12 +212,21 @@ class BuyerStrategyRunner:
         if market_open and not self._auto_activated_today and not self._active:
             await self._auto_activate()
 
+        # Hold every start until contract metadata is installed; on_start resolves
+        # the lot size once and gives up for the day when it is missing.
+        master_ready = _instrument_master_ready()
+        if not master_ready and market_open and not market_close and self._active:
+            if not self._waiting_logged:
+                logger.info("Buyer strategies waiting for the instrument master before starting")
+                self._waiting_logged = True
         for sid in list(self._active):
             if sid in self._tasks and not self._tasks[sid].done():
                 continue
             if market_close:
                 continue
             if not market_open:
+                continue
+            if not master_ready:
                 continue
             cfg = self._configs.get(sid)
             if not cfg:
