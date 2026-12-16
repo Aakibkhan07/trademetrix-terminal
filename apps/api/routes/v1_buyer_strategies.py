@@ -168,3 +168,46 @@ async def strategy_research_results(current_user: UserProfile = Depends(require_
         )
         rows = getattr(res, "data", None) or []
     return {"status": status, "run_id": run_id, "results": rows}
+
+
+class PromoteRequest(BaseModel):
+    strategy_ids: list[str] = Field(min_length=1, max_length=50)
+
+
+@router.post("/research/promote")
+async def promote_research_strategies(req: PromoteRequest, current_user: UserProfile = Depends(require_admin)):
+    """Starts research strategies in paper trading and keeps them running from now on (admin only).
+
+    Only candidates from the latest run that passed both periods can be promoted.
+    """
+    from core.db import async_supabase, get_supabase
+    from engine.buyer_strategy_runner import buyer_strategy_runner, promoted_config
+
+    latest = await async_supabase(
+        lambda: get_supabase().table("strategy_research_results")
+        .select("run_id").order("created_at", desc=True).limit(1).execute()
+    )
+    run_id = (getattr(latest, "data", None) or [{}])[0].get("run_id")
+    if not run_id:
+        raise HTTPException(status_code=400, detail="No research run yet")
+    res = await async_supabase(
+        lambda: get_supabase().table("strategy_research_results")
+        .select("strategy_id,strategy_key,index,params,passed,oos_return_pct")
+        .eq("run_id", run_id).in_("strategy_id", req.strategy_ids).execute()
+    )
+    rows = [r for r in (getattr(res, "data", None) or []) if r.get("passed")]
+    promoted = []
+    for r in rows:
+        sid = r["strategy_id"]
+        if sid.startswith("LIVE-"):
+            continue  # already running
+        record = {"strategy_id": sid, "strategy_key": r["strategy_key"], "index": r["index"],
+                  "params": r.get("params") or {}, "run_id": run_id, "active": True}
+        await async_supabase(
+            lambda rec=record: get_supabase().table("promoted_strategies").upsert(rec, on_conflict="strategy_id").execute()
+        )
+        cfg = promoted_config(record)
+        await buyer_strategy_runner.activate(sid, cfg, cfg["index"])
+        promoted.append(sid)
+    skipped = sorted(set(req.strategy_ids) - set(promoted))
+    return {"promoted": promoted, "skipped": skipped}
