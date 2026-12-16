@@ -10,7 +10,6 @@ import { useBrokerCredentials } from '@/lib/queries/misc'
 import { api } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { useUIStore } from '@/lib/stores/ui-store'
-import Logo from '@/components/logo'
 import { fmtPct, numOrNull, NO_VALUE } from '@/lib/format'
 
 interface WatchItem { symbol: string; name: string; type: string }
@@ -189,23 +188,7 @@ export default function PortfolioPage() {
   }
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <header style={{
-        height: 56, display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        padding: '0 24px', borderBottom: '1px solid var(--border)', flexShrink: 0,
-      }}>
-        <Link href="/portfolio" style={{ display: 'flex', alignItems: 'center', gap: 8, textDecoration: 'none', fontFamily: 'var(--font-display)', fontSize: 19, fontWeight: 700 }}>
-          <Logo size={22} />
-          <span style={{ background: 'var(--gradient-primary)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>TradeMetrix</span>
-        </Link>
-        <nav style={{ display: 'flex', gap: 14, alignItems: 'center', fontSize: 14, fontWeight: 600 }}>
-          <Link href="/marketdata" style={{ color: 'var(--text-sub)', textDecoration: 'none' }}>Market Data</Link>
-          <Link href="/trade" style={{ color: 'var(--text-sub)', textDecoration: 'none' }}>Trade</Link>
-          <Link href="/portal" style={{ color: 'var(--text-sub)', textDecoration: 'none' }}>Client Portal</Link>
-          <span className="t-faint" style={{ fontSize: 13 }}>{user?.full_name || user?.email || ''}</span>
-        </nav>
-      </header>
-
+    <div style={{ display: 'flex', flexDirection: 'column' }}>
       <div style={{ flex: 1, maxWidth: 1080, width: '100%', margin: '0 auto', padding: '20px 24px 40px', display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div>
           <h1 style={{ fontSize: 24, fontWeight: 700, margin: 0, letterSpacing: '-0.02em' }}>Portfolio</h1>
