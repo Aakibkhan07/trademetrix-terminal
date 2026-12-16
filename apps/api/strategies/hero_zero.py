@@ -17,7 +17,10 @@ class HeroZero(BuyerBase):
     description = "Expiry Hero Zero — premium <100 buyer, 3-5x target, 40% SL, not far OTM always"
     def __init__(self, config: dict | None = None):
         super().__init__(config)
-        self.symbol = config.get("symbol", "NIFTY") if config else "NIFTY"
+        # The runner's configs name the underlying under "index"; only older callers
+        # pass "symbol". Reading "symbol" alone sent HZ-sensex into NIFTY contracts.
+        cfg = config or {}
+        self.symbol = (cfg.get("symbol") or cfg.get("index") or "NIFTY").upper()
         self.bc.index = self.symbol
         self.bc.sl_pct = 40.0
         self.bc.rr_target = 3.5
