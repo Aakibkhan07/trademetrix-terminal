@@ -379,6 +379,98 @@ def restore_engine_state(user_id: str, data: dict[str, Any]) -> dict[str, int]:
     return runtime_persistence.restore_user_state(user_id, data)
 
 
+def _rebuild_paper_fifos(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Replay filled paper orders into fresh FIFO lots, one fill per broker order.
+
+    The same key the paper broker and the trade ledger use to recognise a repeated report of
+    one fill: (broker_order_id, quantity, price). Rows without a broker order id are kept.
+    """
+    from execution_engine.fifo import FifoLots
+
+    seen: set[tuple] = set()
+    fifos: dict[str, FifoLots] = {}
+    for row in rows:
+        qty = int(row.get("filled_quantity") or row.get("quantity") or 0)
+        price = float(row.get("average_price") or row.get("price") or 0.0)
+        side = str(row.get("side") or "").upper()
+        if qty <= 0 or price <= 0 or side not in ("BUY", "SELL"):
+            continue
+        boid = row.get("broker_order_id") or ""
+        if boid:
+            key = (boid, qty, price)
+            if key in seen:
+                continue
+            seen.add(key)
+        fkey = f"{row.get('user_id', '')}:paper:{row.get('symbol', '')}"
+        fifos.setdefault(fkey, FifoLots()).apply(side, qty, price)
+    return fifos
+
+
+async def reconcile_paper_positions() -> int:
+    """Make restored paper positions agree with the filled paper orders on record.
+
+    The engine checkpoint is a copy of in-memory state, so a position that was miscounted in
+    memory comes back miscounted after every restart: a 400-lot SENSEX buy, counted twice
+    before the duplicate-announcement fix, was restored as 800 on each deploy. The `orders`
+    table is the record the paper broker itself rebuilds from, so a restored open quantity that
+    is exactly double it is replaced by the replay. Returns how many symbols were corrected.
+    """
+    from core.db import get_supabase
+    from core.safe_query import async_safe_execute
+    from execution_engine import position_manager
+    from execution_engine.positions import FLAT, LONG, SHORT
+
+    with position_manager._lock:
+        keys = [k for k in position_manager._fifos if ":paper:" in k]
+    if not keys:
+        return 0
+    users = sorted({k.split(":paper:", 1)[0] for k in keys})
+    rows = await async_safe_execute(
+        get_supabase().table("orders")
+        .select("user_id,symbol,side,quantity,filled_quantity,average_price,price,broker_order_id,created_at")
+        .eq("broker", "paper").eq("status", "FILLED").in_("user_id", users)
+        .order("created_at")
+    ) or []
+    rebuilt = _rebuild_paper_fifos(rows)
+
+    corrected = 0
+    with position_manager._lock:
+        for key in keys:
+            fresh = rebuilt.get(key)
+            if fresh is None:
+                continue
+            current = position_manager._fifos[key]
+            # Only the known fault is corrected: every fill counted twice, so the restored net
+            # is exactly double the record. Any other disagreement (for example orders that
+            # never reached the table) is left alone rather than guessed at.
+            if fresh.net_quantity == 0 or current.net_quantity != 2 * fresh.net_quantity:
+                continue
+            position_manager._fifos[key] = fresh
+            pos = position_manager._positions.get(key)
+            if pos is not None:
+                snap = fresh.snapshot()
+                net = snap["net_quantity"]
+                pos.quantity = net
+                pos.open_quantity = abs(net)
+                pos.side = LONG if net > 0 else SHORT if net < 0 else FLAT
+                pos.buy_quantity = snap["long_quantity"]
+                pos.sell_quantity = snap["short_quantity"]
+                pos.average_buy_price = round(snap["average_buy_price"], 2)
+                pos.average_sell_price = round(snap["average_sell_price"], 2)
+                pos.average_price = (
+                    pos.average_buy_price if net > 0 else pos.average_sell_price if net < 0 else 0.0
+                )
+                if pos.last_price > 0:
+                    pos.unrealised_pnl = fresh.unrealized_pnl(pos.last_price)
+                    pos.m2m = round(pos.realised_pnl + pos.unrealised_pnl, 2)
+            logger.warning(
+                "Paper position %s corrected from %d to %d to match filled orders",
+                key, current.net_quantity, fresh.net_quantity,
+            )
+            corrected += 1
+    return corrected
+
+
 async def recover_runtime_state() -> dict[str, Any]:
     """Restore persisted paper-trading state after a process restart.
 
@@ -405,6 +497,10 @@ async def recover_runtime_state() -> dict[str, Any]:
                 "Engine runtime recovered: %d user(s), %d positions, %d accounts",
                 result["engine_users"], result["positions"], result["accounts"],
             )
+            try:
+                result["paper_corrected"] = await reconcile_paper_positions()
+            except Exception as e:  # fail-open: a wrong count is better than no book
+                logger.warning("Paper position reconcile skipped: %s", e)
 
         from engine.graph_strategy_runner import start_graph_strategy
 

@@ -127,3 +127,129 @@ async def test_other_symbols_and_users_are_untouched(mgr):
     await mgr._attach_auto_bracket(other)
     sides = sorted((b.user_id, b.side, b.quantity) for b in _active(mgr))
     assert sides == [("u1", "BUY", 400), ("u2", "SELL", 400)]
+
+
+# ── 3. closing a position needs no margin ─────────────────────────────────────
+
+def _paper_order(side: str, qty: int):
+    from core.models import Exchange, NormalizedOrder, OrderSide, OrderType, ProductType
+
+    return NormalizedOrder(symbol="BSE:SENSEX26D1784800PE", exchange=Exchange.BSE,
+                           side=OrderSide(side), order_type=OrderType.LIMIT,
+                           product=ProductType.INTRADAY, quantity=qty, price=1024.87,
+                           broker="paper", user_id="u1", is_paper=True)
+
+
+def _broker_holding(qty: int):
+    from paper.paper_broker import PaperBroker
+    from paper.models import PaperPosition
+
+    b = PaperBroker(user_id="u1")
+    b._account.available_margin = 114_560.0
+    if qty:
+        b._positions["BSE:SENSEX26D1784800PE"] = PaperPosition(
+            symbol="BSE:SENSEX26D1784800PE", quantity=qty,
+            buy_quantity=max(qty, 0), sell_quantity=max(-qty, 0))
+    return b
+
+
+@pytest.mark.asyncio
+async def test_selling_a_long_needs_no_margin():
+    """The real case: target exit of 400 needed 409,948 against 114,560 available."""
+    assert await _broker_holding(400)._check_margin(_paper_order("SELL", 400)) is True
+
+
+@pytest.mark.asyncio
+async def test_a_fresh_short_still_needs_margin():
+    assert await _broker_holding(0)._check_margin(_paper_order("SELL", 400)) is False
+
+
+@pytest.mark.asyncio
+async def test_only_the_part_past_the_holding_is_charged():
+    b = _broker_holding(400)
+    assert b._opening_quantity(_paper_order("SELL", 500)) == 100
+    assert b._opening_quantity(_paper_order("BUY", 100)) == 100
+
+
+# ── 4. a rejected exit puts the bracket back on watch ─────────────────────────
+
+@pytest.mark.asyncio
+async def test_rejected_exit_rearms_the_bracket(mgr):
+    from oms.models import OMSOrderState, OmniOrder
+
+    mgr._exit_failures.clear()
+    await mgr._attach_auto_bracket(_order("buy1", "BUY", 400))
+    [b] = _active(mgr)
+    b.target_order_id, b.active = "exit1", False
+
+    rejected = OmniOrder(oms_order_id="exit1", user_id="u1", broker="paper",
+                         symbol=b.symbol, side="SELL", quantity=400, source="exit_target",
+                         state=OMSOrderState.REJECTED, message="Insufficient margin")
+    await mgr._rearm_bracket_after_failed_exit(rejected)
+
+    assert b.active and not b.target_order_id and b.quantity == 400
+
+
+@pytest.mark.asyncio
+async def test_a_bracket_is_not_rearmed_forever(mgr):
+    from oms.manager import MAX_EXIT_RETRIES
+    from oms.models import OMSOrderState, OmniOrder
+
+    mgr._exit_failures.clear()
+    await mgr._attach_auto_bracket(_order("buy1", "BUY", 400))
+    [b] = _active(mgr)
+    for i in range(MAX_EXIT_RETRIES + 1):
+        b.target_order_id, b.active = f"exit{i}", False
+        await mgr._rearm_bracket_after_failed_exit(OmniOrder(
+            oms_order_id=f"exit{i}", user_id="u1", broker="paper", symbol=b.symbol,
+            side="SELL", quantity=400, source="exit_target", state=OMSOrderState.REJECTED))
+    assert not b.active, "a permanently failing exit must not place an order every 2 seconds"
+
+
+# ── 5. a doubled position restored from the checkpoint is corrected ──────────
+
+def _fill(boid: str, side: str = "BUY", qty: int = 400, price: float = 891.19, **over):
+    row = dict(user_id="u1", symbol="BSE:SENSEX26D1784800PE", side=side, quantity=qty,
+               filled_quantity=qty, average_price=price, broker_order_id=boid)
+    row.update(over)
+    return row
+
+
+def test_replay_counts_a_repeated_fill_row_once():
+    from execution_engine.persistence import _rebuild_paper_fifos
+
+    fifos = _rebuild_paper_fifos([_fill("paper_1"), _fill("paper_1")])
+    assert fifos["u1:paper:BSE:SENSEX26D1784800PE"].net_quantity == 400
+
+
+@pytest.mark.asyncio
+async def test_doubled_restore_is_corrected_and_others_are_left_alone():
+    from execution_engine import position_manager
+    from execution_engine.fifo import FifoLots
+    from execution_engine.persistence import reconcile_paper_positions
+    from execution_engine.positions import EnginePosition
+
+    doubled = "u1:paper:BSE:SENSEX26D1784800PE"
+    other = "u1:paper:NSE:NIFTY26D1624000CE"
+    saved = (dict(position_manager._fifos), dict(position_manager._positions))
+    try:
+        position_manager._fifos[doubled] = FifoLots.from_lots({"longs": [[400, 891.19], [400, 891.19]], "shorts": []})
+        position_manager._positions[doubled] = EnginePosition(user_id="u1", broker="paper",
+            symbol="BSE:SENSEX26D1784800PE", quantity=800, open_quantity=800, last_price=930.0)
+        # Engine holds 300, record says 100: not the doubling signature, so not touched.
+        position_manager._fifos[other] = FifoLots.from_lots({"longs": [[300, 100.0]], "shorts": []})
+
+        rows = [_fill("paper_1"), _fill("p2", symbol="NSE:NIFTY26D1624000CE", qty=100, price=100.0)]
+        q = AsyncMock(return_value=rows)
+        with patch("core.safe_query.async_safe_execute", q), patch("core.db.get_supabase"):
+            corrected = await reconcile_paper_positions()
+
+        assert corrected == 1
+        assert position_manager._fifos[doubled].net_quantity == 400
+        assert position_manager._positions[doubled].quantity == 400
+        assert position_manager._fifos[other].net_quantity == 300
+    finally:
+        position_manager._fifos.clear()
+        position_manager._fifos.update(saved[0])
+        position_manager._positions.clear()
+        position_manager._positions.update(saved[1])

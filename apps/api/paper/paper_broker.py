@@ -539,11 +539,31 @@ class PaperBroker:
         self._account.m2m_unrealised = sum(p.unrealised_pnl for p in self._positions.values())
         self._account.current_value = self._account.total_margin + self._account.m2m_unrealised
 
+    def _opening_quantity(self, order: NormalizedOrder) -> int:
+        """How much of ``order`` opens or adds to exposure, rather than closing a holding.
+
+        A SELL against a long (or a BUY against a short) closes what is already held and needs
+        no new margin. Charging margin for it is what rejected a stop-loss/target exit with
+        "Insufficient margin" and left the position open with no protection.
+        """
+        pos = self._positions.get(order.symbol)
+        held = int(pos.quantity) if pos else 0
+        side = order.side.value if hasattr(order.side, "value") else str(order.side)
+        qty = int(order.quantity)
+        if side == "SELL" and held > 0:
+            return max(qty - held, 0)
+        if side == "BUY" and held < 0:
+            return max(qty + held, 0)
+        return qty
+
     async def _check_margin(self, order: NormalizedOrder) -> bool:
         price = order.price if order.price and order.price > 0 else order.trigger_price or 0
         if price <= 0:
             price = 100.0
-        required = order.quantity * price
+        opening = self._opening_quantity(order)
+        if opening <= 0:
+            return True
+        required = opening * price
         if required > self._account.available_margin:
             logger.warning("Insufficient paper margin: need %.2f, have %.2f", required, self._account.available_margin)
             return False
