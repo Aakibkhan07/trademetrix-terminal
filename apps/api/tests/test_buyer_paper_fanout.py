@@ -134,3 +134,13 @@ def test_backtest_uses_the_live_settings():
     assert "strategy_id" not in hz and "backtest_mode" not in hz
     assert live_settings_for("trend_rider_buyer", "NIFTY")["sl_pct"] == 10.0
     assert live_settings_for("no_such", "NIFTY") == {}
+
+
+def test_hero_zero_can_size_at_least_one_lot():
+    """A typical expiry-day NIFTY premium of 30 with a 40% stop must fit the risk budget."""
+    from strategies.hero_zero import HeroZero
+
+    cfg = dict(AUTO_CONFIGS["HZ-nifty"])
+    hz = HeroZero(cfg)
+    lots, qty, _ = hz._premium_size(30.0, 30.0 * 0.6, 65)
+    assert lots >= 1 and qty >= 65

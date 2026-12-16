@@ -34,7 +34,7 @@ MIN_TRADES_IS = 5
 MIN_TRADES_OOS = 3
 
 _BASE = {
-    "capital": 50000.0, "risk_per_trade_pct": 1.0, "max_outlay_pct": 10.0,
+    "capital": 100000.0, "risk_per_trade_pct": 1.0, "max_outlay_pct": 10.0,
     "rr_min": 2.0, "rr_max": 5.0, "trail_giveback_pct": 25.0, "itm_offset_steps": 0,
 }
 

@@ -72,7 +72,10 @@ def _cfg(strategy_id: str, key: str, index: str, **params) -> dict:
         "user_id": DEFAULT_USER_ID,
         "index": index,
         "backtest_mode": False,
-        "capital": 50000.0,
+        # ₹1,00,000 per strategy, risking 1% (₹1,000) a trade. With ₹50,000 the
+        # ₹500 budget was below one lot's risk for Hero Zero and for many SENSEX
+        # entries, so those strategies sized to zero lots and never traded.
+        "capital": 100000.0,
         "risk_per_trade_pct": 1.0,
         "max_outlay_pct": 10.0,
         "itm_offset_steps": 0,
