@@ -272,6 +272,19 @@ class SharedDataSocket:
         except Exception as e:
             logger.debug("Backfill skipped for %s: %s", broker_type, e)
 
+    def feed_status(self, symbols: list[str]) -> dict:
+        """Running feeds, total ticks, and seconds since each symbol's last tick."""
+        now_ms = int(time.time() * 1000)
+        last: dict[str, float | None] = {}
+        for sym in symbols:
+            t = self._last_tick_time.get(sym)
+            last[sym] = round((now_ms - t) / 1000, 1) if t else None
+        return {
+            "running_feeds": self.running_feeds(),
+            "total_ticks": self._total_ticks,
+            "seconds_since_last_tick": last,
+        }
+
     def running_feeds(self) -> list[str]:
         """Brokers whose feed task is still alive."""
         return [b for b, t in self._broker_feeds.items() if not t.done()]

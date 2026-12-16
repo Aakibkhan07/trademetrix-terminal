@@ -106,8 +106,8 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
         if not pending:
             return
         try:
-            ws.subscribe(symbols=pending)
             self._record_sub_batch(pending)
+            ws.subscribe(symbols=pending)
             logger.info("Fyers WS re-subscribed %d symbols after a rejected symbol", len(pending))
         except Exception as e:  # noqa: BLE001
             logger.warning("Fyers WS re-subscribe failed: %s", e)
@@ -190,8 +190,9 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
             self._symbol_reverse_map[fs] = s
             self._subscribed_symbols.append(fs)
         if new_ws:
-            ws.subscribe(symbols=new_ws)
+            # Record first: Fyers can answer "invalid symbol" before subscribe() returns.
             self._record_sub_batch(new_ws)
+            ws.subscribe(symbols=new_ws)
             logger.info("Fyers WS subscribed to %d new symbols: %s", len(new_ws), new_ws)
         subscribed_ws.update(new_ws)
         # A symbol Fyers rejected counts as handled, so callers stop retrying it.
@@ -754,14 +755,14 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
             return
         filtered = [s for s in filtered if s not in self._invalid_ws_symbols]
         if filtered:
-            ws.subscribe(symbols=filtered)
             self._record_sub_batch(filtered)
+            ws.subscribe(symbols=filtered)
         # Sector indices go in their own request: Fyers rejects a whole subscribe request
         # that names a symbol it does not know, and these are the likeliest to drift.
         # Kept apart, a rejected sector index cannot take Nifty or Sensex down with it.
         if extra_indices:
-            ws.subscribe(symbols=extra_indices)
             self._record_sub_batch(extra_indices)
+            ws.subscribe(symbols=extra_indices)
         logger.info(
             "Fyers DataSocket subscribed to %d symbols + %d sector indices (from %d)",
             len(filtered), len(extra_indices), len(fyers_symbols),
