@@ -67,7 +67,7 @@ export default function PortfolioPage() {
 
   useEffect(() => { setNow(new Date()) }, [])
 
-  const orders = (ordersData as { orders?: Order[] } | undefined)?.orders || []
+  const orders = useMemo(() => (ordersData as { orders?: Order[] } | undefined)?.orders || [], [ordersData])
   // One book for the whole page: today's paper fills. The live broker's own positions
   // are on the Dashboard; mixing them in here made the P&L and the positions disagree.
   const positions = useMemo(() => paperBookFromFills(orders as Fill[]) as unknown as Position[], [orders])
