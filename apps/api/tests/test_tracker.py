@@ -156,6 +156,24 @@ async def test_dhan_reader_maps_403_to_auth_error():
         await readers.fetch_dhan_tradebook(_FakeDhan(_Resp(403, {})))
 
 
+async def test_readers_read_through_the_circuit_breaker_wrapper():
+    # create_broker wraps adapters in CircuitBreakerBroker, which does not forward the
+    # adapter internals the readers use; reading through it raised AttributeError.
+    from brokers.circuit_breaker_broker import CircuitBreakerBroker
+
+    fy = _FakeFyers(_Resp(200, {"s": "ok", "tradeBook": [FYERS_TRADE]}))
+    fy.broker_name = "fyers"
+    rows = await readers.fetch_fyers_tradebook(CircuitBreakerBroker(fy, breaker_name="test_tracker_fyers"))
+    assert fy._http.calls == [("GET", "/api/v3/tradebook")]
+    assert len(rows) == 1
+
+    dh = _FakeDhan(_Resp(200, [DHAN_TRADE]))
+    dh.broker_name = "dhan"
+    rows = await readers.fetch_dhan_tradebook(CircuitBreakerBroker(dh, breaker_name="test_tracker_dhan"))
+    assert dh.client.calls == [("GET", "https://api.dhan.co/v2/trades")]
+    assert len(rows) == 1
+
+
 def test_no_tracker_code_can_reach_an_order_method():
     root = pathlib.Path(__file__).resolve().parents[1]
     files = list((root / "tracker").glob("*.py")) + [root / "routes" / "v1_tracker.py"]

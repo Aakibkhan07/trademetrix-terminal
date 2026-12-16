@@ -116,9 +116,23 @@ def parse_fyers_trade(item: dict) -> TradeRow:
     )
 
 
+def _unwrap(adapter):
+    """The broker adapter behind a ``CircuitBreakerBroker`` wrapper, or ``adapter``.
+
+    ``create_broker`` hands out adapters wrapped in a circuit breaker. The readers
+    use adapter internals (the Fyers HTTP client, the Dhan headers) that the wrapper
+    does not forward, so reading through the wrapper raised AttributeError on every
+    sync once a broker token was valid.
+    """
+    inner = getattr(adapter, "_inner", None)
+    return inner if inner is not None else adapter
+
+
 async def fetch_fyers_tradebook(adapter) -> list[TradeRow]:
     """Read today's Fyers trade book through an authenticated ``FyersAdapter``."""
     from brokers.fyers_http import FyersWAFError
+
+    adapter = _unwrap(adapter)
 
     try:
         resp = await adapter._http.request(
@@ -208,6 +222,7 @@ def parse_dhan_trade(item: dict) -> TradeRow:
 
 async def fetch_dhan_tradebook(adapter) -> list[TradeRow]:
     """Read today's Dhan trade book through an authenticated ``DhanAdapter``."""
+    adapter = _unwrap(adapter)
     client = await adapter._get_client()
     try:
         resp = await client.get(
