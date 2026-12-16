@@ -3,11 +3,25 @@ from datetime import datetime
 from typing import cast
 
 from engine.backtest import fetch_historical_data
-from engine.buyer_strategy_runner import BUYER_KEYS, buyer_strategy_runner
+from engine.buyer_strategy_runner import AUTO_CONFIGS, BUYER_KEYS, buyer_strategy_runner
 from strategies import get_strategy
 from strategies.buyer_backtest import BuyerBacktestEngine
 
 logger = logging.getLogger(__name__)
+
+_NOT_SETTINGS = frozenset({"strategy_id", "user_id", "index", "backtest_mode", "capital"})
+
+
+def live_settings_for(strategy_key: str, index: str) -> dict:
+    """Settings of the built-in strategy that trades ``strategy_key`` on ``index``.
+
+    Empty when no built-in strategy matches; the strategy's defaults then apply.
+    """
+    idx = (index or "").upper()
+    for cfg in AUTO_CONFIGS.values():
+        if cfg.get("strategy_key") == strategy_key and str(cfg.get("index", "")).upper() == idx:
+            return {k: v for k, v in cfg.items() if k not in _NOT_SETTINGS}
+    return {}
 
 
 async def _india_vix_closes(days: int, user_id: str) -> dict:
@@ -114,6 +128,10 @@ class BuyerStrategyService:
             raise ValueError(f"Strategy class not found: {strategy_key}")
 
         merged_config = {
+            # The settings the strategy runs with in paper, so a backtest measures
+            # the same stop, target and trail that users get. The caller's own
+            # values still win.
+            **live_settings_for(strategy_key, symbol),
             "strategy_id": f"bt_{strategy_key}_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
             "user_id": user_id,
             "index": symbol,
