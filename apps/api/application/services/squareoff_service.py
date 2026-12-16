@@ -19,7 +19,7 @@ SQUAREOFF_TABLE = "squareoff_config"
 IST = timezone(timedelta(hours=5, minutes=30))
 
 #: Seconds the scheduled square-off waits before it reads the paper book. The buyer
-#: strategies flatten their own trades on the candle that closes at 15:15; letting them go
+#: strategies flatten their own trades on the candle that closes at 15:20; letting them go
 #: first stops both sides selling the same lot, which would leave a short behind.
 AUTO_SQUAREOFF_GRACE_SECONDS = 45
 
@@ -130,7 +130,7 @@ class SquareoffService:
             return {"enabled": False, "time": "15:20", "days": [0, 1, 2, 3, 4]}
         return {
             "enabled": data.get("enabled", False),
-            "time": data.get("squareoff_time", "15:15"),
+            "time": data.get("squareoff_time", "15:20"),
             "days": coerce_days(data.get("days")),
         }
 
@@ -296,7 +296,7 @@ class SquareoffService:
                     supabase.table(SQUAREOFF_TABLE).select("*").eq("enabled", True)
                 )
                 for row in (configs or []):
-                    sq_time = row.get("squareoff_time", "15:15")
+                    sq_time = row.get("squareoff_time", "15:20")
                     days = coerce_days(row.get("days"))
                     if current_dow not in days:
                         continue

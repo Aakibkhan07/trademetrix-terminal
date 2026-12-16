@@ -1302,7 +1302,7 @@ class AdminService:
                 "email": p.get("email", ""),
                 "full_name": p.get("full_name", ""),
                 "enabled": c.get("enabled", False),
-                "time": c.get("squareoff_time", "15:15"),
+                "time": c.get("squareoff_time", "15:20"),
                 "days": c.get("days", [0, 1, 2, 3, 4]),
             })
         return {
