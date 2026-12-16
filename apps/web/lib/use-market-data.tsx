@@ -18,6 +18,39 @@ export interface TickData {
   exchange: string
 }
 
+interface QuoteData {
+  symbol: string
+  exchange?: string
+  last_price: number
+  close?: number
+  bid?: number
+  ask?: number
+  bid_qty?: number
+  ask_qty?: number
+  volume?: number
+  oi?: number
+  timestamp?: string
+}
+
+function quoteToTick(q: QuoteData): TickData {
+  const prev = q.close && q.close > 0 ? q.close : 0
+  const change = prev ? q.last_price - prev : 0
+  return {
+    symbol: q.symbol,
+    exchange: q.exchange ?? '',
+    last_price: q.last_price,
+    bid: q.bid ?? 0,
+    ask: q.ask ?? 0,
+    bid_qty: q.bid_qty ?? 0,
+    ask_qty: q.ask_qty ?? 0,
+    volume: q.volume ?? 0,
+    oi: q.oi ?? 0,
+    change: Math.round(change * 100) / 100,
+    change_pct: prev ? Math.round((change / prev) * 10000) / 100 : 0,
+    timestamp: q.timestamp ?? new Date().toISOString(),
+  }
+}
+
 export type FeedMode = 'idle' | 'simulator' | 'broker'
 
 interface MarketDataContextType {
@@ -66,8 +99,54 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
     setFeedMode('idle')
   }, [])
 
+  // The socket only sends a price when it changes, so outside market hours (or before the
+  // first tick) every price would read "--". Fill each new symbol once with its last quote;
+  // live ticks replace it as soon as they arrive.
+  const seededRef = useRef<Set<string>>(new Set())
+  const seedQueueRef = useRef<Set<string>>(new Set())
+  const seedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const seedFromQuotes = useCallback((symbols: string[]) => {
+    for (const s of symbols) {
+      if (!seededRef.current.has(s)) {
+        seededRef.current.add(s)
+        seedQueueRef.current.add(s)
+      }
+    }
+    if (seedTimerRef.current || seedQueueRef.current.size === 0) return
+    seedTimerRef.current = setTimeout(async () => {
+      seedTimerRef.current = null
+      const pending = Array.from(seedQueueRef.current)
+      seedQueueRef.current.clear()
+      for (let i = 0; i < pending.length; i += 25) {
+        const chunk = pending.slice(i, i + 25)
+        try {
+          const res = await api.get<QuoteData | QuoteData[]>(
+            `/marketdata/quote?symbols=${encodeURIComponent(chunk.join(','))}`,
+          )
+          const quotes = Array.isArray(res) ? res : res ? [res] : []
+          const seeded: Record<string, TickData> = {}
+          for (const q of quotes) {
+            if (q?.symbol && q.last_price > 0) seeded[q.symbol] = quoteToTick(q)
+          }
+          if (Object.keys(seeded).length > 0) {
+            // A live tick that arrived meanwhile wins over the older quote.
+            setTicks((prev) => {
+              const next = { ...prev }
+              for (const k in seeded) if (!next[k]) next[k] = seeded[k]
+              return next
+            })
+          }
+        } catch (e) {
+          console.error('seed quotes', e)
+        }
+      }
+    }, 300)
+  }, [])
+
   const subscribe = useCallback(async (symbols: string[]) => {
     for (const s of symbols) subscribedRef.current.add(s)
+    seedFromQuotes(symbols)
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ action: 'subscribe', symbols }))
       return
@@ -76,7 +155,7 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
       connectRef.current?.()
       try { await startFeed() } catch (e) { console.error('subscribe startFeed', e) }
     }
-  }, [startFeed])
+  }, [startFeed, seedFromQuotes])
 
   const unsubscribe = useCallback((symbols: string[]) => {
     for (const s of symbols) subscribedRef.current.delete(s)
@@ -151,6 +230,7 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
     return () => {
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current)
       if (flushTimerRef.current) clearInterval(flushTimerRef.current)
+      if (seedTimerRef.current) clearTimeout(seedTimerRef.current)
       wsRef.current?.close()
     }
   }, [])
