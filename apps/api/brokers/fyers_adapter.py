@@ -5,7 +5,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import httpx
 
@@ -594,19 +594,24 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
             except Exception as e:
                 logger.warning("Yahoo history fallback failed: %s", e)
 
+        # Fyers sends epoch seconds. `fromtimestamp` without a zone gave a naive time in the
+        # server's zone (UTC on Render), which every consumer then read as market time, so
+        # 09:15 candles showed as 03:45 and builder backtests matched entry times 5:30 late.
+        ist = timezone(timedelta(hours=5, minutes=30))
+        exchange = Exchange.BSE if params["symbol"].upper().startswith("BSE:") else Exchange.NSE
         result = []
         for item in candles:
             result.append(
                 Candle(
                     symbol=symbol,
-                    exchange=Exchange.NSE,
+                    exchange=exchange,
                     interval=interval,
                     open=float(item[1]),
                     high=float(item[2]),
                     low=float(item[3]),
                     close=float(item[4]),
                     volume=int(item[5]),
-                    timestamp=datetime.fromtimestamp(item[0]),
+                    timestamp=datetime.fromtimestamp(item[0], tz=ist),
                 )
             )
         return result
