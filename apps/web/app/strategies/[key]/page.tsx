@@ -110,13 +110,13 @@ export default function StrategyDetailPage() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {/* Back button */}
       <Link
-        href="/marketplace"
+        href="/strategies"
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 14,
           color: 'var(--text-sub)', textDecoration: 'none',
         }}
       >
-        ← Back to Marketplace
+        ← Back to Strategies
       </Link>
 
       {/* Header */}

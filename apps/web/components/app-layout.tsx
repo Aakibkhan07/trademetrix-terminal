@@ -65,7 +65,6 @@ const USER_SECTIONS = [
       { href: '/strategies', label: 'Strategies' },
       { href: '/strategies/builder', label: 'Builder' },
       { href: '/backtest', label: 'Backtest' },
-      { href: '/marketplace', label: 'Marketplace' },
     ],
   },
   {
@@ -85,20 +84,14 @@ const USER_SECTIONS = [
 
 const ADMIN_SECTIONS = [
   {
-    label: 'Trading',
+    label: 'Admin',
     items: [
+      { href: '/dashboard', label: 'Admin Panel', icon: '◉' },
       { href: '/dashboard?tab=trade-router', label: 'Place Trade', icon: '⚡' },
-      { href: '/dashboard?tab=trades', label: 'Trades', icon: 'T' },
-      { href: '/dashboard?tab=positions-book', label: 'Positions & Orders', icon: 'P' },
-    ],
-  },
-  {
-    label: 'Control Center',
-    items: [
-      { href: '/dashboard', label: 'Dashboard', icon: '◉' },
+      { href: '/dashboard?tab=positions-book', label: 'Trades & Positions', icon: 'P' },
       { href: '/dashboard?tab=users', label: 'Users', icon: 'U' },
-      { href: '/dashboard?tab=brokers', label: 'Brokers', icon: 'B' },
-      { href: '/dashboard?tab=strategies', label: 'Strategies', icon: '⚔' },
+      { href: '/dashboard?tab=brokers', label: 'User Brokers', icon: 'B' },
+      { href: '/dashboard?tab=strategies', label: 'Strategy Assignments', icon: '⚔' },
     ],
   },
   {
@@ -109,20 +102,12 @@ const ADMIN_SECTIONS = [
       { href: '/dashboard?tab=pnl', label: 'P&L Dashboard', icon: '📊' },
       { href: '/dashboard?tab=strategy-perf', label: 'Perf Tracker', icon: '📈' },
       { href: '/dashboard?tab=user-strategies', label: 'User Algos', icon: '🤖' },
-      { href: '/dashboard?tab=referrals', label: 'Referrals', icon: '🔗' },
-    ],
-  },
-  {
-    label: 'Beta',
-    items: [
-      { href: '/admin/beta', label: 'Beta Dashboard', icon: 'β' },
-      { href: '/admin/broadcast', label: 'Broadcast', icon: '📢' },
     ],
   },
   {
     label: 'Security',
     items: [
-      { href: '/dashboard?tab=risk', label: 'Risk', icon: 'R' },
+      { href: '/dashboard?tab=risk', label: 'Risk Controls', icon: 'R' },
       { href: '/dashboard?tab=activity', label: 'Activity', icon: '⏱' },
       { href: '/dashboard?tab=audit', label: 'Audit Log', icon: 'A' },
       { href: '/dashboard?tab=ip-whitelist', label: 'IP Whitelist', icon: '🛡️' },
@@ -631,14 +616,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                   onMouseEnter={e => { e.currentTarget.style.background = 'var(--bg-hover)'; e.currentTarget.style.color = 'var(--text)' }}
                   onMouseLeave={e => { e.currentTarget.style.background = 'none'; e.currentTarget.style.color = 'var(--text-sub)' }}
                 >Changelog</Link>
-                <Link href="/transparency" style={{
-                  display: 'block', padding: '6px 10px', color: 'var(--text-sub)',
-                  fontSize: 13, textDecoration: 'none',
-                  transition: 'all 100ms ease',
-                }}
-                  onMouseEnter={e => { e.currentTarget.style.background = 'var(--bg-hover)'; e.currentTarget.style.color = 'var(--text)' }}
-                  onMouseLeave={e => { e.currentTarget.style.background = 'none'; e.currentTarget.style.color = 'var(--text-sub)' }}
-                >Transparency</Link>
                 <Link href="/status" style={{
                   display: 'block', padding: '6px 10px', color: 'var(--text-sub)',
                   fontSize: 13, textDecoration: 'none',

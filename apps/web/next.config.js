@@ -69,6 +69,20 @@ const nextConfig = {
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
+  // Pages removed in the Dec 2026 cleanup (duplicates, or not used by the managed service).
+  // Old links and bookmarks land on the page that does the same job instead of a 404.
+  async redirects() {
+    return [
+      { source: "/copilot", destination: "/ai", permanent: false },
+      { source: "/workspace", destination: "/trade", permanent: false },
+      { source: "/visual-builder", destination: "/strategies/builder", permanent: false },
+      { source: "/margin", destination: "/trade", permanent: false },
+      { source: "/marketplace", destination: "/strategies", permanent: false },
+      { source: "/forward-test", destination: "/paper", permanent: false },
+      { source: "/journal", destination: "/reports/daily", permanent: false },
+      { source: "/transparency", destination: "/live", permanent: false },
+    ];
+  },
 }
 
 module.exports = nextConfig
