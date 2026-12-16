@@ -379,11 +379,14 @@ def restore_engine_state(user_id: str, data: dict[str, Any]) -> dict[str, int]:
     return runtime_persistence.restore_user_state(user_id, data)
 
 
-def _rebuild_paper_fifos(rows: list[dict[str, Any]]) -> dict[str, Any]:
+def _rebuild_paper_fifos(
+    rows: list[dict[str, Any]], realised: dict[str, float] | None = None,
+) -> dict[str, Any]:
     """Replay filled paper orders into fresh FIFO lots, one fill per broker order.
 
     The same key the paper broker and the trade ledger use to recognise a repeated report of
     one fill: (broker_order_id, quantity, price). Rows without a broker order id are kept.
+    When ``realised`` is given, the realised P&L of the replay is added to it per key.
     """
     from execution_engine.fifo import FifoLots
 
@@ -402,7 +405,9 @@ def _rebuild_paper_fifos(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 continue
             seen.add(key)
         fkey = f"{row.get('user_id', '')}:paper:{row.get('symbol', '')}"
-        fifos.setdefault(fkey, FifoLots()).apply(side, qty, price)
+        pnl = fifos.setdefault(fkey, FifoLots()).apply(side, qty, price)
+        if realised is not None:
+            realised[fkey] = round(realised.get(fkey, 0.0) + pnl, 2)
     return fifos
 
 
@@ -431,10 +436,30 @@ async def reconcile_paper_positions() -> int:
         .eq("broker", "paper").eq("status", "FILLED").in_("user_id", users)
         .order("created_at")
     ) or []
-    rebuilt = _rebuild_paper_fifos(rows)
+    replay_realised: dict[str, float] = {}
+    rebuilt = _rebuild_paper_fifos(rows, replay_realised)
 
     corrected = 0
+    recompute_users: set[str] = set()
     with position_manager._lock:
+        # The same fault doubled the realised P&L of positions that were already closed when
+        # the checkpoint was written (a 400-lot short closed at -3,568 came back as -7,136).
+        # Only that exact signature is corrected, as for quantities below.
+        for key in keys:
+            replayed = replay_realised.get(key, 0.0)
+            pos = position_manager._positions.get(key)
+            if pos is None or not replayed or round(pos.realised_pnl, 2) != round(2 * replayed, 2):
+                continue
+            logger.warning(
+                "Paper realised P&L for %s corrected from %.2f to %.2f to match filled orders",
+                key, pos.realised_pnl, replayed,
+            )
+            pos.realised_pnl = replayed
+            if not pos.quantity:
+                pos.m2m = 0.0
+            recompute_users.add(key.split(":paper:", 1)[0])
+            corrected += 1
+
         for key in keys:
             fresh = rebuilt.get(key)
             if fresh is None:
@@ -468,6 +493,14 @@ async def reconcile_paper_positions() -> int:
                 key, current.net_quantity, fresh.net_quantity,
             )
             corrected += 1
+    if recompute_users:
+        from execution_engine import pnl_engine
+
+        for uid in sorted(recompute_users):
+            try:
+                pnl_engine.recompute(uid, "paper")
+            except Exception as e:  # noqa: BLE001 - a stale total is better than a failed restore
+                logger.warning("Paper account recompute failed for %s: %s", uid, e)
     return corrected
 
 
