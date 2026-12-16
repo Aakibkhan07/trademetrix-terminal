@@ -10,7 +10,7 @@ from typing import Optional
 from core.models import Candle
 from market.instrument_service import instrument_service
 from strategies.base import SignalResult
-from strategies.buyer_base import BuyerBase, Phase
+from strategies.buyer_base import BuyerBase, Phase, candle_ist_time
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +20,7 @@ class MomentumBreakoutBuyer(BuyerBase):
     description = "Intraday momentum option buyer — OR breakout + volume + premium management"
 
     async def _on_15m(self, candle: Candle) -> Optional[SignalResult]:
-        t = candle.timestamp.time()
+        t = candle_ist_time(candle)
         if await self._is_kill_switched():
             return await self._handle_signal("kill_switch")
         if t >= self.bc.square_off:
@@ -50,6 +50,16 @@ class MomentumBreakoutBuyer(BuyerBase):
         if t < self.bc.or_end:
             self.or_high = max(self.or_high, bar.high)
             self.or_low = min(self.or_low, bar.low)
+        elif self.or_high <= 0 or self.or_low == float("inf"):
+            # Started after the opening range closed (a mid-day start or a restart that
+            # lost the day's state): there is no range to break out of. Arming with the
+            # empty 0/inf range made the first candle a "breakout" and bought at once.
+            self.phase = Phase.DONE
+            logger.warning(
+                "%s: no opening range for today (first candle %s IST is after %s); "
+                "no entries until tomorrow",
+                self.bc.strategy_id or self.name, t, self.bc.or_end,
+            )
         else:
             self.phase = Phase.ARMED
             logger.info("OR locked: high=%.2f low=%.2f", self.or_high, self.or_low)

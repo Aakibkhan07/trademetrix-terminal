@@ -14,7 +14,7 @@ import logging
 import math
 from abc import abstractmethod
 from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import datetime, time, timedelta, timezone
 from enum import Enum
 from typing import Optional
 
@@ -59,7 +59,9 @@ class BuyerConfig:
     or_start: time = time(9, 15)
     or_end: time = time(9, 30)
     last_entry: time = time(14, 30)
-    square_off: time = time(15, 40)
+    #: IST. Was 15:40, after the 15:30 close: no candle arrives then, so open positions
+    #: were never squared off by the strategy. 15:15 is the usual intraday cut-off.
+    square_off: time = time(15, 15)
     vol_mult: float = 1.5
     vol_lookback: int = 20
     itm_offset_steps: int = 0
@@ -85,6 +87,33 @@ class BuyerConfig:
     def from_dict(cls, d: dict) -> BuyerConfig:
         clean = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
         return cls(**clean)
+
+
+#: India Standard Time. Every session time in BuyerConfig (or_start, or_end, last_entry,
+#: square_off) is an IST wall-clock time.
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _candle_ist_datetime(candle) -> datetime:
+    ts = candle.timestamp
+    if isinstance(ts, str):
+        ts = datetime.fromisoformat(ts)
+    if ts.tzinfo is not None:
+        ts = ts.astimezone(IST)
+    return ts
+
+
+def candle_ist_time(candle) -> time:
+    """The candle's start time as IST wall-clock time.
+
+    Live candles come from `CandleAggregator` with UTC timestamps. Reading
+    `candle.timestamp.time()` straight compared 09:15 UTC with the IST session times, so
+    in market hours the opening range never closed (every candle was before 09:30 "UTC"),
+    entries were judged against the wrong clock and the 15:40 square-off could never come
+    (it would be 21:10 IST). Aware timestamps are converted; naive ones are already market
+    time (backtests and tests build them that way) and are used as they are.
+    """
+    return _candle_ist_datetime(candle).time()
 
 
 class Phase(str, Enum):
@@ -154,7 +183,7 @@ class BuyerBase(BaseStrategy):
             )
             self.phase = Phase.DONE
             return
-        self._today_str = datetime.now().strftime("%Y%m%d")
+        self._today_str = datetime.now(IST).strftime("%Y%m%d")
         cached = await cache.get(f"buyer:{self.bc.strategy_id}:{self._today_str}")
         if cached:
             self.from_state(cached)
@@ -187,10 +216,39 @@ class BuyerBase(BaseStrategy):
         )
         return agg
 
+    def _roll_day_if_needed(self, candle: Candle) -> None:
+        """Start a fresh session when a candle from a new IST day arrives.
+
+        The runner keeps one instance for as long as the process lives, and backtests feed
+        many days through one instance. Nothing reset the day, so after the first session
+        the opening range, the trade count and the phase (often DONE) carried over and the
+        strategy never traded again.
+        """
+        day = _candle_ist_datetime(candle).strftime("%Y%m%d")
+        if not self._today_str:
+            self._today_str = day
+            return
+        if day == self._today_str:
+            return
+        self._today_str = day
+        self.or_high = 0.0
+        self.or_low = float("inf")
+        self.trades_today = 0
+        self.traded_dirs = set()
+        self._five_buffer = []
+        if self.pos is None and self.phase != Phase.IN_TRADE:
+            self.phase = Phase.BUILDING_OR
+        logger.info("%s: new session %s", self.bc.strategy_id or self.name, day)
+
     async def on_candle(self, candle: Candle) -> Optional[SignalResult]:
+        self._roll_day_if_needed(candle)
         interval = getattr(candle, "interval", "") or ""
         if self.bc.use_5m_execution and interval == "5m":
             if self.phase == Phase.IN_TRADE:
+                if candle_ist_time(candle) >= self.bc.square_off:
+                    # In-trade 5m candles skipped `_on_15m`, which is where the
+                    # square-off lives, so an open position could run past it.
+                    return await self._on_15m(candle)
                 await self._manage(candle)
                 await self._persist()
                 return None

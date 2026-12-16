@@ -11,7 +11,7 @@ from typing import Optional
 from core.models import Candle
 from market.instrument_service import instrument_service
 from strategies.base import SignalResult
-from strategies.buyer_base import BuyerBase, Phase
+from strategies.buyer_base import BuyerBase, Phase, candle_ist_time
 from strategies.indicators import adx, ema, supertrend, vwap
 
 logger = logging.getLogger(__name__)
@@ -39,7 +39,7 @@ class TrendRiderBuyer(BuyerBase):
         self.bc.last_entry = self.config.get("last_entry", time(14, 0))
 
     async def _on_15m(self, candle: Candle) -> Optional[SignalResult]:
-        t = candle.timestamp.time()
+        t = candle_ist_time(candle)
         if await self._is_kill_switched():
             return await self._handle_signal("kill_switch")
         if t >= self.bc.square_off:
