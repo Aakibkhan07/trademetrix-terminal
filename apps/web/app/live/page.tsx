@@ -78,7 +78,7 @@ export default function LivePage() {
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <header style={{
+      <header className="tm-live-header" style={{
         height: 48, display: 'flex', alignItems: 'center', justifyContent: 'space-between',
         padding: '0 16px', borderBottom: '1px solid var(--border)', flexShrink: 0,
       }}>

@@ -852,6 +852,22 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           overflow-y: auto;
         }
 
+        @media (max-width: 640px) {
+          .t-content [style*="repeat(3"], .t-content [style*="repeat(4"],
+          .t-content [style*="repeat(5"], .t-content [style*="repeat(6"],
+          .t-content [style*="1fr 1fr 1fr"] {
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+          }
+          .t-content [style*="grid-template-columns"] > * {
+            min-width: 0;
+          }
+        }
+        @media (max-width: 400px) {
+          .t-content [style*="repeat(3"], .t-content [style*="1fr 1fr 1fr"] {
+            grid-template-columns: minmax(0, 1fr) !important;
+          }
+        }
+
         @media (max-width: 860px) {
           .tm-sidebar {
             position: fixed !important;
@@ -917,6 +933,26 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             }
           }
           @media (max-width: 860px) {
+            /* Phones: nothing may push the page sideways. Wide tables scroll inside
+               their own box; iOS zooms into any field under 16px, so fields are 16px. */
+            .t-content {
+              overflow-x: hidden;
+            }
+            .t-content table {
+              display: block;
+              max-width: 100%;
+              overflow-x: auto;
+              -webkit-overflow-scrolling: touch;
+            }
+            .t-content img, .t-content canvas, .t-content video, .t-content iframe {
+              max-width: 100%;
+            }
+            input, select, textarea {
+              font-size: 16px !important;
+            }
+            .tm-live-header {
+              display: none !important;
+            }
             .tm-bottomnav {
               display: flex !important;
             }
