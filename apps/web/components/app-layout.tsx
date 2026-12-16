@@ -1,8 +1,8 @@
 'use client'
 
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { useEffect, useState, useRef } from 'react'
+import { Suspense, useEffect, useState, useRef } from 'react'
 import { useAuth } from '@/lib/auth-context'
 import { useTheme } from '@/lib/use-theme'
 import { useMarketData } from '@/lib/use-market-data'
@@ -128,6 +128,7 @@ function isStandalone(pathname: string) {
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
+  const [currentTab, setCurrentTab] = useState('')
   const router = useRouter()
   const { user, loading, isAdmin, signout } = useAuth()
   const [collapsed, setCollapsed] = useState(false)
@@ -235,8 +236,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const sections = isAdmin ? [...USER_SECTIONS, ...ADMIN_SECTIONS] : USER_SECTIONS
 
   const isActive_ = (href: string) => {
-    if (href === '/dashboard') return pathname === '/dashboard'
-    if (href.includes('?')) return false
+    // Admin items are one page with a ?tab=… switch; match on the tab so only the open
+    // item is highlighted (Admin Panel used to stay lit on every admin tab).
+    if (href.includes('?')) {
+      const [base, query] = href.split('?')
+      const wanted = new URLSearchParams(query).get('tab') || ''
+      return pathname === base && wanted !== '' && wanted === currentTab
+    }
+    if (href === '/dashboard') return pathname === '/dashboard' && currentTab === ''
     return pathname === href || pathname.startsWith(href + '/')
   }
 
@@ -245,6 +252,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       display: 'flex', height: '100dvh', width: '100%', overflow: 'hidden',
       background: 'var(--bg)',
     }}>
+      <Suspense fallback={null}><TabWatcher onChange={setCurrentTab} /></Suspense>
       <a href="#main-content" style={{
         position: 'fixed', top: -48, left: 12, zIndex: 300,
         padding: '8px 14px', borderRadius: 'var(--radius-md)',
@@ -910,4 +918,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       `}</style>
     </div>
   )
+}
+
+
+/** Reports the `?tab=` value. Kept in its own Suspense boundary because reading search
+ *  params would otherwise opt every page that uses this layout out of static rendering. */
+function TabWatcher({ onChange }: { onChange: (tab: string) => void }) {
+  const params = useSearchParams()
+  const tab = params?.get('tab') || ''
+  useEffect(() => { onChange(tab) }, [tab, onChange])
+  return null
 }
