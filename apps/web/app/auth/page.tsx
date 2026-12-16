@@ -241,7 +241,7 @@ export default function AuthPage() {
   }
 
   return (
-    <div style={{
+    <div className="auth-root" style={{
       display: 'flex', minHeight: '100vh',
       background: 'var(--bg)',
       position: 'relative', overflow: 'hidden',
@@ -256,14 +256,14 @@ export default function AuthPage() {
       }} />
 
       {/* Left: Hero */}
-      <div style={{
+      <div className="auth-hero" style={{
         flex: 1, display: 'flex', flexDirection: 'column',
         justifyContent: 'center', padding: '0 80px',
         position: 'relative', zIndex: 1,
         minWidth: 0,
       }}>
         <div>
-          <h1 style={{
+          <h1 className="auth-hero-title" style={{
             fontWeight: 700,
             fontSize: 50, lineHeight: 1.15, margin: '0 0 16px',
             color: 'var(--text)',
@@ -276,14 +276,14 @@ export default function AuthPage() {
               WebkitTextFillColor: 'transparent',
             }}>Made Simple</span>
           </h1>
-          <p style={{
+          <p className="auth-hero-copy" style={{
             color: 'var(--text-sub)', fontSize: 18, lineHeight: 1.6,
             margin: '0 0 32px', maxWidth: 440,
           }}>
             Build, backtest, and deploy trading strategies across 25+ brokers.
             AI-powered analytics. Real-time execution. No coding required.
           </p>
-          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+          <div className="auth-hero-features" style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
             {['Visual Strategy Builder', '25+ Brokers', 'AI Assistant', 'Backtesting'].map((feature) => (
               <div key={feature} style={{
                 display: 'flex', alignItems: 'center', gap: 6,
@@ -301,11 +301,11 @@ export default function AuthPage() {
       </div>
 
       {/* Right: Auth Card */}
-      <div style={{
+      <div className="auth-card-col" style={{
         width: 440, display: 'flex', alignItems: 'center',
         padding: '0 40px', position: 'relative', zIndex: 1,
       }}>
-        <div style={{
+        <div className="auth-card" style={{
           width: '100%',
           background: 'linear-gradient(165deg, rgba(255,255,255,.06), rgba(255,255,255,.02))',
           backdropFilter: 'blur(24px)',
@@ -515,8 +515,8 @@ export default function AuthPage() {
                     style={{
                       width: '100%', padding: '12px 16px', borderRadius: 8, cursor: loading ? 'not-allowed' : 'pointer',
                       display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
-                      background: 'var(--text-inverse)', color: 'var(--bg)', border: '1px solid var(--border)',
-                      fontSize: 17, fontWeight: 500, fontFamily: 'inherit',
+                      background: '#ffffff', color: '#1f1f1f', border: '1px solid #dadce0',
+                      fontSize: 16, fontWeight: 600, fontFamily: 'inherit',
                     }}>
                     <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
                       <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
@@ -723,6 +723,22 @@ export default function AuthPage() {
       </div>
 
       <style>{`
+        /* Phones and small tablets: one column, form first, a short heading above it. */
+        @media (max-width: 860px) {
+          .auth-root { flex-direction: column !important; justify-content: flex-start; }
+          .auth-hero { flex: 0 0 auto !important; padding: 28px 20px 8px !important; justify-content: flex-start !important; text-align: center; }
+          .auth-hero-title { font-size: 28px !important; margin: 0 0 6px !important; }
+          .auth-hero-title br { display: none; }
+          .auth-hero-title span { margin-left: 6px; }
+          .auth-hero-copy { font-size: 15px !important; margin: 0 auto !important; max-width: 420px !important; }
+          .auth-hero-features { display: none !important; }
+          .auth-card-col { width: 100% !important; padding: 16px 16px 32px !important; justify-content: center; }
+          .auth-card { max-width: 440px; margin: 0 auto; padding: 24px 20px !important; }
+        }
+        @media (max-width: 380px) {
+          .auth-hero-copy { display: none; }
+          .auth-card { padding: 20px 14px !important; }
+        }
         @keyframes shake {
           0%, 100% { transform: translateX(0); }
           25% { transform: translateX(-4px); }
