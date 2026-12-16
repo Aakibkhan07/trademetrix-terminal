@@ -83,10 +83,9 @@ export function MarketDataProvider({ children }: { children: ReactNode }) {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ action: 'unsubscribe', symbols }))
     }
-    if (subscribedRef.current.size === 0 && feedMode !== 'idle') {
-      stopFeed().catch(() => {})
-    }
-  }, [feedMode, stopFeed])
+    // The feed is shared by every user and kept running by the server in market hours,
+    // so leaving a page must not switch it off for everyone else.
+  }, [])
 
   const reconnect = useCallback(() => {
     reconnectTimerRef.current = setTimeout(() => {

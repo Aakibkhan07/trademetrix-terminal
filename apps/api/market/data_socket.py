@@ -272,6 +272,10 @@ class SharedDataSocket:
         except Exception as e:
             logger.debug("Backfill skipped for %s: %s", broker_type, e)
 
+    def running_feeds(self) -> list[str]:
+        """Brokers whose feed task is still alive."""
+        return [b for b, t in self._broker_feeds.items() if not t.done()]
+
     def feed_has_ws(self, broker_type: str) -> bool:
         adapter = self._broker_adapters.get(broker_type)
         if adapter is None:

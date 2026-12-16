@@ -215,6 +215,12 @@ async def lifespan(app: FastAPI):
         from tracker.sync import tracker_sync_service
 
         _background_tasks.append(asyncio.ensure_future(tracker_sync_service.run_forever()))
+    # Keep the shared price feed running in market hours, so the price strip and the
+    # strategies get ticks without anyone opening a market page. Read-only: prices only.
+    if os.getenv("FEED_KEEPER_ENABLED", "1") == "1":
+        from market.feed_keeper import run_forever as run_feed_keeper
+
+        _background_tasks.append(asyncio.ensure_future(run_feed_keeper()))
     from market.symbol_master import symbol_master
     await symbol_master.start_auto_sync()
     # Warm the Dhan instrument master BEFORE the OMS worker starts.
