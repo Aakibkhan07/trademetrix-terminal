@@ -50,7 +50,45 @@ export const SETUP_GUIDES: Record<string, SetupGuide> = {
       'Enter your client code, password, API key and TOTP secret on the next step.',
     ],
   },
+  dhan: {
+    portal: { label: 'Dhan web', url: 'https://web.dhan.co/' },
+    needs: 'Your Dhan Client ID and an API key from Dhan.',
+    needsRedirect: true,
+    steps: [
+      'Log in to Dhan web, open your profile and go to Access DhanHQ APIs.',
+      'Choose API key, give it any app name, for example Trade Metrix.',
+      'Paste the redirect URL below into the Redirect URL box and generate the key.',
+      'Copy the API key and the API secret. Your Client ID is on your Dhan profile.',
+      'Enter the Client ID, API secret and API key on the next step.',
+    ],
+  },
+  upstox: {
+    portal: { label: 'Upstox developer apps', url: 'https://account.upstox.com/developer/apps' },
+    needs: 'Your Upstox login and 2 minutes.',
+    needsRedirect: true,
+    steps: [
+      'Open the Upstox developer apps page and log in.',
+      'Tap New App and give it any name, for example Trade Metrix.',
+      'Paste the redirect URL below into the Redirect URL box and create the app.',
+      'Copy the API key and the API secret, and paste them on the next step.',
+    ],
+  },
 }
+
+/**
+ * Brokers people ask for that have no connection yet. The Brokers page lists them as
+ * coming soon so a user can see their broker is planned instead of missing.
+ */
+export const COMING_SOON_BROKERS: readonly { id: string; name: string }[] = [
+  { id: 'paytmmoney', name: 'Paytm Money' },
+  { id: 'samco', name: 'Samco' },
+  { id: 'nuvama', name: 'Nuvama' },
+  { id: 'sharekhan', name: 'Sharekhan' },
+  { id: 'mstock', name: 'm.Stock' },
+  { id: 'zebu', name: 'Zebu' },
+  { id: 'tradejini', name: 'Tradejini' },
+  { id: 'choice', name: 'Choice' },
+]
 
 /** Popular brokers shown first, in this order, when they are available. */
 export const POPULAR_BROKERS: readonly string[] = ['fyers', 'zerodha', 'angelone', 'upstox', 'dhan']

@@ -64,8 +64,10 @@ class TestOAuthAvailabilityMatchesProviders:
         """The UI needs to know to render the Kite button, not the generic Authorize."""
         assert _meta()["zerodha"].get("connect_flow") == "kite_request_token"
 
-    @pytest.mark.parametrize("broker", ["fyers", "dhan", "upstox"])
-    def test_the_three_real_oauth_brokers_still_work(self, broker: str) -> None:
+    # Dhan left this list: it logs in through its own API key consent flow
+    # (connect_flow "dhan_consent"), not the generic OAuth endpoint.
+    @pytest.mark.parametrize("broker", ["fyers", "upstox"])
+    def test_the_real_oauth_brokers_still_work(self, broker: str) -> None:
         """A guard against 'fixing' this by switching OAuth off everywhere."""
         assert _meta()[broker].get("oauth_available") is True
         assert get_oauth_provider(broker) is not None

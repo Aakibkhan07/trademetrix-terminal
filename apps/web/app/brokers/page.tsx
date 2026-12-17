@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { api, credRole, friendlyApiError, type BrokerMeta, type BrokerCred, type CredentialRole } from "@/lib/api";
 import { BrokerLogo } from '@/components/broker-logos'
-import { ConnectWizard, startBrokerLogin } from '@/components/brokers/ConnectWizard'
-import { DAILY_LOGIN_BROKERS, POPULAR_BROKERS } from '@/components/brokers/setupGuides'
+import { ConnectWizard, needsBrowserLogin, startBrokerLogin } from '@/components/brokers/ConnectWizard'
+import { COMING_SOON_BROKERS, DAILY_LOGIN_BROKERS, POPULAR_BROKERS } from '@/components/brokers/setupGuides'
 
 /**
  * Whether the backend has an execution adapter registered for this broker.
@@ -115,9 +115,20 @@ export default function BrokersPage() {
     const authCode = params.get('auth_code')
     const authSuccess = params.get('auth_success')
     const authError = params.get('auth_error')
+    // Dhan sends the user back here with a tokenId after its login page.
+    const dhanToken = params.get('tokenId')
     let cancelled = false
 
-    if (authCode) {
+    if (dhanToken) {
+      api.brokers.dhanExchange(dhanToken).then(() => {
+        if (cancelled) return
+        showMsg('Dhan login done. Live prices are on.')
+        load()
+      }).catch((e) => {
+        if (cancelled) return
+        showMsg(friendlyApiError(e) || 'Dhan login did not finish. Please try Log in again.', 'error')
+      })
+    } else if (authCode) {
       api.brokers.fyersExchangeCode(authCode).then(() => {
         if (cancelled) return
         showMsg('Fyers login done. Live prices are on.')
@@ -133,8 +144,9 @@ export default function BrokersPage() {
       showMsg(decodeURIComponent(authError), 'error')
     }
 
-    if (authCode || authSuccess || authError) {
+    if (dhanToken || authCode || authSuccess || authError) {
       const url = new URL(window.location.href)
+      url.searchParams.delete('tokenId')
       url.searchParams.delete('auth_code')
       url.searchParams.delete('state')
       url.searchParams.delete('auth_success')
@@ -173,8 +185,15 @@ export default function BrokersPage() {
 
   const connected = credentials.filter(c => c.is_active)
   const connectable = Object.keys(metadataMap).filter(
-    b => hasExecutionAdapter(metadataMap[b]) && isAuthVerified(metadataMap[b]),
+    b => hasExecutionAdapter(metadataMap[b]) && isAuthVerified(metadataMap[b]) && !metadataMap[b].coming_soon,
   )
+  // Brokers the API knows but cannot place orders with yet, then the ones it does not know.
+  const comingSoon = [
+    ...Object.keys(metadataMap)
+      .filter(b => metadataMap[b].coming_soon && !GLOBAL_BROKERS.includes(b))
+      .map(b => ({ id: b, name: displayName(b) })),
+    ...COMING_SOON_BROKERS.filter(b => !metadataMap[b.id]),
+  ].sort((a, b) => a.name.localeCompare(b.name))
   const available = connectable.filter(b => !connected.some(c => c.broker === b))
   const popular = POPULAR_BROKERS.filter(b => available.includes(b))
 
@@ -187,7 +206,7 @@ export default function BrokersPage() {
 
   const brokerTile = (broker: string, big = false) => {
     const meta = metadataMap[broker]
-    const isLogin = Boolean(meta?.oauth_available || meta?.connect_flow === 'kite_request_token')
+    const isLogin = needsBrowserLogin(meta)
     return (
       <button
         key={broker}
@@ -386,6 +405,32 @@ export default function BrokersPage() {
               ))}
             </>
           )}
+        </section>
+      )}
+
+      {/* Brokers people ask for that have no connection yet. Shown, not clickable. */}
+      {!loading && comingSoon.length > 0 && (
+        <section style={{ marginBottom: 24 }}>
+          <h2 className="t-panel-title" style={{ fontSize: 17, margin: '0 0 4px' }}>Coming soon</h2>
+          <p className="t-faint" style={{ margin: '0 0 10px', fontSize: 13 }}>
+            These brokers are being added. They cannot be connected yet.
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 8 }}>
+            {comingSoon.map(b => (
+              <div
+                key={b.id}
+                className="t-panel"
+                aria-disabled="true"
+                style={{ padding: 12, display: 'flex', gap: 12, alignItems: 'center', opacity: 0.75 }}
+              >
+                <BrokerLogo broker={b.id} size={32} />
+                <span style={{ minWidth: 0, flex: 1 }}>
+                  <span style={{ display: 'block', fontSize: 14, fontWeight: 600 }}>{b.name}</span>
+                  <span className="t-faint" style={{ display: 'block', fontSize: 12, marginTop: 2 }}>Coming soon</span>
+                </span>
+              </div>
+            ))}
+          </div>
         </section>
       )}
 

@@ -181,10 +181,40 @@ async def broker_exchange_code(broker: str, req: AuthCodeInput, current_user: Us
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@router.get("/dhan/login-url")
+async def dhan_login_url(current_user: UserProfile = Depends(get_current_user)):
+    """The Dhan login page for this user's saved API key (consent flow)."""
+    try:
+        return {"auth_url": await _broker_service.dhan_login_url(current_user.id)}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+class DhanExchangeRequest(BaseModel):
+    token_id: str
+
+
+@router.post("/dhan/exchange")
+async def dhan_exchange(req: DhanExchangeRequest, current_user: UserProfile = Depends(get_current_user)):
+    """Finish a Dhan login: the Brokers page posts the ``tokenId`` Dhan redirected with."""
+    try:
+        await _broker_service.dhan_exchange(current_user.id, req.token_id.strip())
+        return {"success": True}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @router.get("/{broker}/callback")
-async def broker_callback(broker: str, code: str = Query(None, alias="auth_code"), state: str | None = Query(None)):
+async def broker_callback(
+    broker: str,
+    auth_code: str | None = Query(None),
+    code: str | None = Query(None),
+    state: str | None = Query(None),
+):
     from urllib.parse import quote
-    query_code = code
+    # Fyers sends `auth_code`; Upstox and most OAuth brokers send `code`. Only `auth_code`
+    # was read, so an Upstox login fell back to the state value and always failed.
+    query_code = auth_code or code
     if not query_code:
         query_code = state
     success, msg = await _broker_service.handle_callback(broker, query_code, state)

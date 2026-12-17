@@ -116,7 +116,9 @@ class TestProductionRegistry:
         assert by_name["kotakneo"]["auth_type"] == "credentials"
         single = get_broker_metadata("dhan")
         assert single["broker"] == "dhan"
-        assert single["oauth_available"] is True
+        # Dhan logs in through its API key consent flow, not a generic OAuth redirect.
+        assert single["connect_flow"] == "dhan_consent"
+        assert get_broker_metadata("upstox")["oauth_available"] is True
 
     def test_metadata_facade_unknown_raises(self):
         with pytest.raises(ValueError):

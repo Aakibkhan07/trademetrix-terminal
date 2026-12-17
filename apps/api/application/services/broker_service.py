@@ -130,6 +130,39 @@ class BrokerService:
         await self._repo.update_access_token(cred.id, result.access_token, result.refresh_token)
         return f"{broker.title()} authenticated successfully!"
 
+    async def _dhan_app(self, user_id: str) -> tuple[object, str, str, str]:
+        cred = await self._repo.get_by_user_and_broker_full(user_id, "dhan")
+        if not cred:
+            raise ValueError("Save your Dhan keys first")
+        client_id = self._decrypt(cred.encrypted_api_key)
+        app_secret = self._decrypt(cred.encrypted_secret_key)
+        app_id = str((cred.additional_params or {}).get("app_id") or "").strip()
+        if not (client_id and app_secret and app_id):
+            raise ValueError("Dhan needs your Client ID, API key and API secret. Connect Dhan again.")
+        return cred, client_id, app_id, app_secret
+
+    async def dhan_login_url(self, user_id: str) -> str:
+        """Start a Dhan login (consent flow); see ``broker_connect.dhan_consent``."""
+        from broker_connect.dhan_consent import generate_consent
+        from core.http_client import get_http_client
+
+        _, client_id, app_id, app_secret = await self._dhan_app(user_id)
+        return await generate_consent(await get_http_client(), client_id, app_id, app_secret)
+
+    async def dhan_exchange(self, user_id: str, token_id: str) -> None:
+        """Finish a Dhan login with the ``tokenId`` Dhan sent back, and store the token."""
+        from broker_connect.dhan_consent import consume_consent
+        from core.http_client import get_http_client
+
+        if not token_id:
+            raise ValueError("Dhan did not send a login token back")
+        cred, client_id, app_id, app_secret = await self._dhan_app(user_id)
+        data = await consume_consent(await get_http_client(), token_id, app_id, app_secret)
+        returned = str(data.get("dhanClientId") or "")
+        if returned and returned != client_id:
+            raise ValueError("You logged in to a different Dhan account than the one saved here")
+        await self._repo.update_access_token(cred.id, data["accessToken"])
+
     async def handle_callback(self, broker: str, code: str, state: str | None) -> tuple[bool, str]:
         if not state:
             return False, "Missing state parameter"
