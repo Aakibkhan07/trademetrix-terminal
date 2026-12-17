@@ -44,6 +44,12 @@ function isAuthVerified(meta: BrokerMeta | undefined): boolean {
   return (meta as { auth_verified?: boolean } | undefined)?.auth_verified !== false
 }
 
+/** Brokers outside Indian equities and F&O, listed in their own group. */
+const GLOBAL_BROKERS = new Set(['alpaca', 'binance', 'bybit', 'delta', 'interactive_brokers', 'mt5', 'oanda', 'okx'])
+
+/** Brokers whose login token lasts one trading day and needs a morning re-auth. */
+const DAILY_LOGIN_BROKERS = new Set(['fyers', 'zerodha', 'upstox', 'angelone'])
+
 export default function BrokersPage() {
   const [credentials, setCredentials] = useState<BrokerCred[]>([])
   const [metadataMap, setMetadataMap] = useState<Record<string, BrokerMeta>>({})
@@ -53,6 +59,7 @@ export default function BrokersPage() {
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
 
   const form = useRef<{
     broker: string
@@ -263,12 +270,23 @@ export default function BrokersPage() {
     activeTokens: credentials.filter(c => c.token_expires_at && new Date(c.token_expires_at).getTime() > Date.now()).length,
   }
 
+  // A connected login whose daily token has run out: prices fall back and the user
+  // needs one tap to fix it, so it leads the page instead of hiding in a card badge.
+  const expiredLogins = connectedBrokers.filter(
+    c => !c.token_expires_at || new Date(c.token_expires_at).getTime() <= Date.now(),
+  )
+
+  const q = search.trim().toLowerCase()
+  const matching = availableBrokers.filter(b => !q || displayName(b).toLowerCase().includes(q) || b.includes(q))
+  const indianBrokers = matching.filter(b => !GLOBAL_BROKERS.has(b))
+  const globalBrokers = matching.filter(b => GLOBAL_BROKERS.has(b))
+
   const tokenBadge = (c: BrokerCred) => {
     if (!c.token_expires_at) return null
     const expiry = new Date(c.token_expires_at)
     const hoursLeft = (expiry.getTime() - Date.now()) / 3600000
     let cls = 't-badge-green'
-    let label = `Valid until ${expiry.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
+    let label = `Valid until ${expiry.toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}`
     if (hoursLeft <= 0) {
       cls = 't-badge-red'
       label = 'Expired — re-auth required'
@@ -298,11 +316,14 @@ export default function BrokersPage() {
             Brokers
           </h1>
           <p className="t-faint" style={{ margin: '4px 0 0', fontSize: 14 }}>
-            Institutional connectivity —{' '}
-            <span style={{ color: 'var(--text)', fontWeight: 600 }}>{stats.connected} connected</span>
-            {' · '}{stats.available} available
-            {' · '}{stats.activeTokens} tokens live
+            Connect a broker for live market prices. All orders run in paper mode for now.
           </p>
+          {!loading && (
+            <p className="t-faint" style={{ margin: '2px 0 0', fontSize: 13 }}>
+              <span style={{ color: 'var(--text)', fontWeight: 600 }}>{stats.connected} connected</span>
+              {' · '}{stats.available} available
+            </p>
+          )}
         </div>
         <button
           className="t-btn t-btn-primary"
@@ -314,8 +335,25 @@ export default function BrokersPage() {
         </button>
       </div>
 
+      {loading && (
+        <div className="t-panel" style={{ padding: 18, marginBottom: 20 }}>
+          <span className="t-faint" style={{ fontSize: 14 }}>Loading your brokers…</span>
+        </div>
+      )}
+
+      {!loading && expiredLogins.map(c => (
+        <div key={`exp-${c.id}`} className="t-panel" style={{ padding: '12px 16px', marginBottom: 12, borderColor: 'var(--red)', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <BrokerLogo broker={c.broker} size={28} />
+          <div style={{ flex: 1, minWidth: 180 }}>
+            <div style={{ fontWeight: 700, fontSize: 15 }}>{displayName(c.broker)} login has expired</div>
+            <div className="t-faint" style={{ fontSize: 13 }}>Live prices are paused until you log in again.</div>
+          </div>
+          <button className="t-btn t-btn-primary t-btn-sm" onClick={() => handleReAuth(c.broker)}>Re-auth now</button>
+        </div>
+      ))}
+
       {/* Stats row */}
-      <div className="t-grid-3" style={{ marginBottom: 20 }}>
+      {!loading && <div className="t-grid-3" style={{ marginBottom: 20 }}>
         <div className="t-panel" style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 36, height: 36, borderRadius: 8, background: 'var(--green-dim)', border: '1px solid var(--green-dim)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--green)" strokeWidth="1.7"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -340,11 +378,11 @@ export default function BrokersPage() {
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={stats.activeTokens ? 'var(--cyan)' : 'var(--red)'} strokeWidth="1.7"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
           </div>
           <div>
-            <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--text-faint)' }}>Live Tokens</div>
+            <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--text-faint)' }}>Logged in today</div>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, color: stats.activeTokens ? 'var(--cyan)' : 'var(--red)' }}>{stats.activeTokens}</div>
           </div>
         </div>
-      </div>
+      </div>}
 
       {msg && (
         <div style={{
@@ -375,8 +413,13 @@ export default function BrokersPage() {
                       {/* Without this, a tenant holding one broker for orders and another
                           for prices sees the same name twice with nothing to tell them
                           apart, and cannot tell which card is which. */}
-                      {credRole(c) === 'market_data' ? 'Market data (prices)' : 'Execution (orders)'} &middot; Added {new Date(c.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}
+                      {credRole(c) === 'market_data' ? 'Prices only' : 'Prices + orders (paper mode)'} &middot; Added {new Date(c.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}
                     </p>
+                    {c.is_active && DAILY_LOGIN_BROKERS.has(c.broker) && (
+                      <p className="t-faint" style={{ margin: '4px 0 0', fontSize: 12 }}>
+                        Login lasts one day. Re-auth each morning before 9:15.
+                      </p>
+                    )}
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
                     <span className={`t-badge ${c.is_active ? 't-badge-green' : 't-badge-violet'}`} style={{ fontSize: 11, padding: '2px 8px' }}>
@@ -403,56 +446,75 @@ export default function BrokersPage() {
         </>
       )}
 
-      {/* Available brokers (non-placeholder) */}
-      {availableBrokers.length > 0 && (
+      {/* Available brokers */}
+      {!loading && availableBrokers.length > 0 && (
         <>
-          <h2 className="t-panel-title" style={{ fontSize: 18, marginBottom: 12 }}>
-            Available Brokers
-          </h2>
-          <div className="t-grid-3">
-            {availableBrokers.map(broker => {
-              const meta = metadataMap[broker]
-              const isOAuth = meta?.oauth_available ?? false
-              return (
-                <div
-                  key={broker}
-                  className="t-panel"
-                  style={{ padding: 16, textAlign: 'center', cursor: 'pointer' }}
-                  onClick={() => openForm(broker)}
-                >
-                  <div style={{
-                    width: 40, height: 40, borderRadius: 10,
-                    background: 'var(--cyan-dim)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    margin: '0 auto 8px', fontSize: 22, fontWeight: 700,
-                    color: 'var(--cyan)',
-                  }}>
-                    {displayName(broker)[0]}
-                  </div>
-                  <p style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>{displayName(broker)}</p>
-                  {isOAuth ? (
-                    <span className="t-badge t-badge-cyan" style={{ fontSize: 11, padding: '1px 6px', marginTop: 6 }}>OAuth</span>
-                  ) : (
-                    <span className="t-badge t-badge-violet" style={{ fontSize: 11, padding: '1px 6px', marginTop: 6 }}>API Keys</span>
-                  )}
-                  <p className="t-faint" style={{ fontSize: 12, marginTop: 8 }}>
-                    {meta?.description?.slice(0, 60)}…
-                  </p>
-                </div>
-              )
-            })}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
+            <h2 className="t-panel-title" style={{ fontSize: 18, margin: 0 }}>
+              Add a broker
+            </h2>
+            <input
+              className="t-input"
+              type="search"
+              placeholder="Search brokers"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              aria-label="Search brokers"
+              style={{ maxWidth: 240, width: '100%' }}
+            />
           </div>
+          {matching.length === 0 && (
+            <p className="t-faint" style={{ fontSize: 14, marginBottom: 20 }}>No broker matches “{search}”.</p>
+          )}
+          {[
+            { title: 'Indian brokers', list: indianBrokers },
+            { title: 'Crypto & global', list: globalBrokers },
+          ].filter(g => g.list.length > 0).map(group => (
+            <div key={group.title} style={{ marginBottom: 20 }}>
+              <p className="t-label" style={{ margin: '0 0 8px' }}>{group.title}</p>
+              <div className="t-grid-auto">
+                {group.list.map(broker => {
+                  const meta = metadataMap[broker]
+                  const isOAuth = meta?.oauth_available ?? false
+                  return (
+                    <button
+                      key={broker}
+                      type="button"
+                      className="t-panel"
+                      style={{ padding: 14, textAlign: 'left', cursor: 'pointer', display: 'flex', gap: 12, alignItems: 'flex-start', color: 'inherit', font: 'inherit' }}
+                      onClick={() => openForm(broker)}
+                    >
+                      <BrokerLogo broker={broker} size={36} />
+                      <span style={{ minWidth: 0 }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: 15, fontWeight: 600 }}>{displayName(broker)}</span>
+                          <span className={`t-badge ${isOAuth ? 't-badge-cyan' : 't-badge-violet'}`} style={{ fontSize: 10, padding: '1px 6px' }}>
+                            {isOAuth ? 'One-tap login' : 'API keys'}
+                          </span>
+                        </span>
+                        {meta?.description && (
+                          <span className="t-faint" style={{
+                            display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden',
+                            fontSize: 12, marginTop: 4,
+                          }}>
+                            {meta.description}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
         </>
       )}
 
       {/* TradingView webhook */}
-      <div className="t-panel" style={{ marginBottom: 20 }}>
-        <div className="t-panel-header">
-          <h3 className="t-panel-title">
-            <span style={{ marginRight: 6 }}>TV</span>
-            TradingView Webhook Integration
-          </h3>
-        </div>
+      <details className="t-panel" style={{ marginBottom: 20 }}>
+        <summary className="t-panel-header" style={{ cursor: 'pointer' }}>
+          <span className="t-panel-title">TradingView alerts (advanced)</span>
+        </summary>
         <div className="t-panel-body">
           <p className="t-faint" style={{ fontSize: 14, margin: '0 0 8px' }}>
             Connect TradingView strategies via webhook. Configure alerts to POST to the endpoint below.
@@ -501,11 +563,10 @@ export default function BrokersPage() {
             </div>
           </div>
           <p className="t-sub" style={{ fontSize: 12, margin: 0 }}>
-            Set <code style={{ color: 'var(--cyan)' }}>paper: false</code> for live execution. Optionally set{' '}
-            <code style={{ color: 'var(--cyan)' }}>TRADINGVIEW_WEBHOOK_SECRET</code> env for HMAC verification.
+            Every alert is filled in paper mode while live orders are switched off.
           </p>
         </div>
-      </div>
+      </details>
 
       {/* Credential form dialog */}
       {showForm && (

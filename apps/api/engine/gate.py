@@ -436,6 +436,13 @@ async def execute_order(
 
             order.signal_at = datetime.now(UTC)
 
+            if not order.is_paper and not settings.live_orders_enabled:
+                # Paper-only platform: a live request is filled on the paper book instead
+                # of reaching the broker, whichever path sent it.
+                logger.info("Live orders are off: %s %s for user=%s filled in paper (source=%s)",
+                            order.symbol, getattr(order.side, "value", order.side), user_id, source)
+                order.is_paper = True
+
             if order.is_paper:
                 broker = "paper"
             else:
