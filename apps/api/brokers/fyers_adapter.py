@@ -73,11 +73,41 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
         self._recent_sub_batches: list[list[str]] = []
         self._resub_pending: list[str] = []
         self._sub_state_lock = threading.Lock()
+        # Every subscribe request sent on the current connection, kept so that a reconnect
+        # can send them all again. The Fyers SDK reconnects by itself after a dropped
+        # connection but does not restore subscriptions: on Dec 17 the socket dropped at
+        # 12:14 IST, reconnected 7 seconds later, and no tick arrived after that, so every
+        # strategy went blind while the feed still looked "running".
+        self._sent_batches: list[list[str]] = []
+        self._resub_all = False
 
     def _record_sub_batch(self, batch: list[str]) -> None:
         with self._sub_state_lock:
             self._recent_sub_batches.append(list(batch))
             del self._recent_sub_batches[:-20]
+
+    def _remember_sent(self, batch: list[str]) -> None:
+        with self._sub_state_lock:
+            self._sent_batches.append(list(batch))
+
+    def _note_reconnect(self) -> None:
+        """Called from the SDK thread when it reconnects: resubscribe on the next loop pass."""
+        with self._sub_state_lock:
+            self._resub_all = True
+
+    def _batches_to_resend(self) -> list[list[str]]:
+        with self._sub_state_lock:
+            if not self._resub_all:
+                return []
+            self._resub_all = False
+            seen: set[str] = set()
+            out: list[list[str]] = []
+            for batch in self._sent_batches:
+                keep = [s for s in batch if s not in self._invalid_ws_symbols and s not in seen]
+                seen.update(keep)
+                if keep:
+                    out.append(keep)
+            return out
 
     def _note_sub_error(self, err) -> None:
         """Remember symbols Fyers rejected and queue the rest of their batch again."""
@@ -100,6 +130,18 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
         logger.warning("Fyers rejected %s; dropping it and re-subscribing the rest of its batch", sorted(bad_set))
 
     def _flush_resub(self, ws) -> None:
+        batches = self._batches_to_resend()
+        if batches:
+            for batch in batches:
+                try:
+                    self._record_sub_batch(batch)
+                    ws.subscribe(symbols=batch)
+                except Exception as e:  # noqa: BLE001
+                    logger.warning("Fyers WS re-subscribe after reconnect failed: %s", e)
+            logger.info(
+                "Fyers WS reconnected: re-subscribed %d symbols in %d requests",
+                sum(len(b) for b in batches), len(batches),
+            )
         with self._sub_state_lock:
             pending = list(dict.fromkeys(s for s in self._resub_pending if s not in self._invalid_ws_symbols))
             self._resub_pending = []
@@ -193,6 +235,7 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
             # Record first: Fyers can answer "invalid symbol" before subscribe() returns.
             self._record_sub_batch(new_ws)
             ws.subscribe(symbols=new_ws)
+            self._remember_sent(new_ws)
             logger.info("Fyers WS subscribed to %d new symbols: %s", len(new_ws), new_ws)
         subscribed_ws.update(new_ws)
         # A symbol Fyers rejected counts as handled, so callers stop retrying it.
@@ -710,6 +753,9 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
                 pass
         FyersDataSocket._instance = None
 
+        with self._sub_state_lock:
+            self._sent_batches = []
+            self._resub_all = False
         queue: asyncio.Queue[dict] = asyncio.Queue()
         errors: list[str] = []
         errors_lock = threading.Lock()
@@ -730,6 +776,11 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
             logger.error("Fyers WS SDK error: %s", err)
 
         def on_connect():
+            if connected.is_set():
+                # The SDK's own reconnect: its new connection has no subscriptions.
+                self._note_reconnect()
+                logger.info("Fyers WS SDK reconnected; subscriptions will be sent again")
+                return
             connected.set()
             logger.info("Fyers WS SDK connected")
 
@@ -781,12 +832,14 @@ class FyersAdapter(BaseBroker, BrokerAdapterBase):
         if filtered:
             self._record_sub_batch(filtered)
             ws.subscribe(symbols=filtered)
+            self._remember_sent(filtered)
         # Sector indices go in their own request: Fyers rejects a whole subscribe request
         # that names a symbol it does not know, and these are the likeliest to drift.
         # Kept apart, a rejected sector index cannot take Nifty or Sensex down with it.
         if extra_indices:
             self._record_sub_batch(extra_indices)
             ws.subscribe(symbols=extra_indices)
+            self._remember_sent(extra_indices)
         logger.info(
             "Fyers DataSocket subscribed to %d symbols + %d sector indices (from %d)",
             len(filtered), len(extra_indices), len(fyers_symbols),
