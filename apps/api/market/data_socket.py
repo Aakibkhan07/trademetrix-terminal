@@ -13,6 +13,13 @@ from market.observability import market_metrics
 logger = logging.getLogger(__name__)
 
 
+def token_fingerprint(token: str) -> str:
+    """Short, non-reversible id of a token, for telling two tokens apart."""
+    import hashlib
+
+    return hashlib.sha256((token or "").encode()).hexdigest()[:16]
+
+
 class SharedDataSocket:
     _instance = None
 
@@ -36,9 +43,10 @@ class SharedDataSocket:
         self._total_ticks = 0
         self._gap_ticks = 0
         self._feed_extra: dict = {}
-        #: The stored (encrypted) token each broker feed started with, so the keeper
-        #: can tell when a re-auth saved a new one.
-        self._feed_token_cipher: dict[str, str] = {}
+        #: A hash of the token each broker feed started with, so the keeper can tell
+        #: when a re-auth saved a new one. The stored ciphertext changes on every
+        #: re-encrypt, so it cannot be compared; the decrypted token can.
+        self._feed_token_hash: dict[str, str] = {}
 
     @property
     def active_connections(self) -> int:
@@ -184,14 +192,12 @@ class SharedDataSocket:
         self._broker_adapters[broker_type] = inner
         raw_token = ""
         client_id = ""
-        feed_cipher = ""
 
         try:
             supabase = get_supabase()
             cred = await async_supabase(lambda: supabase.table("broker_credentials").select("*").eq("user_id", user_id).eq("broker", broker_type).single().execute())
             if cred.data:
                 row = cred.data
-                feed_cipher = row.get("encrypted_access_token") or row.get("encrypted_secret_key") or ""
                 raw_token = decrypt_broker_credentials(row["encrypted_access_token"]) if row.get("encrypted_access_token") else ""
                 client_id = decrypt_broker_credentials(row["encrypted_api_key"]) if row.get("encrypted_api_key") else ""
                 secret_key = decrypt_broker_credentials(row["encrypted_secret_key"]) if row.get("encrypted_secret_key") else ""
@@ -231,7 +237,7 @@ class SharedDataSocket:
         task = asyncio.create_task(feed_runner())
         task.add_done_callback(lambda _: self._broker_feeds.pop(broker_type, None))
         self._broker_feeds[broker_type] = task
-        self._feed_token_cipher[broker_type] = feed_cipher
+        self._feed_token_hash[broker_type] = token_fingerprint(raw_token)
         logger.info("Broker feed started for %s with %d symbols (token=%s, yahoo_fallback=%s)", broker_type, len(symbols), bool(raw_token), not raw_token)
 
         await self._backfill_on_reconnect(user_id, broker_type, symbols)
@@ -305,8 +311,8 @@ class SharedDataSocket:
         token = getattr(adapter, "_access_token", "") or ""
         return bool(token)
 
-    def feed_token_cipher(self, broker_type: str) -> str | None:
-        return self._feed_token_cipher.get(broker_type)
+    def feed_token_hash(self, broker_type: str) -> str | None:
+        return self._feed_token_hash.get(broker_type)
 
     def get_broker_adapter(self, broker_type: str):
         return self._broker_adapters.get(broker_type)
@@ -331,7 +337,7 @@ class SharedDataSocket:
     async def stop_broker_feed(self, broker_type: str) -> None:
         task = self._broker_feeds.pop(broker_type, None)
         self._broker_adapters.pop(broker_type, None)
-        self._feed_token_cipher.pop(broker_type, None)
+        self._feed_token_hash.pop(broker_type, None)
         if task:
             task.cancel()
             logger.info("Broker feed stopped for %s", broker_type)

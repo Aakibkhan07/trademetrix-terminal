@@ -73,8 +73,10 @@ class _FakeSocket:
     def running_feeds(self):
         return list(self.running)
 
-    def feed_token_cipher(self, broker):
-        return self.cipher
+    def feed_token_hash(self, broker):
+        from market.data_socket import token_fingerprint
+
+        return token_fingerprint(self.cipher)
 
     async def stop_broker_feed(self, broker):
         self.stopped.append(broker)
@@ -90,7 +92,8 @@ async def test_ensure_feed_leaves_running_feed_alone(monkeypatch):
     import market.data_socket as ds
 
     monkeypatch.delenv("FEED_OWNER_USER_ID", raising=False)
-    fake = _FakeSocket(running=["fyers"], cipher="enc")
+    fake = _FakeSocket(running=["fyers"], cipher="tok")
+    monkeypatch.setattr(feed_keeper, "_row_token", lambda r: "tok")
     monkeypatch.setattr(ds, "shared_socket", fake)
 
     async def rows():
@@ -108,6 +111,7 @@ async def test_ensure_feed_restarts_after_reauth(monkeypatch):
 
     monkeypatch.delenv("FEED_OWNER_USER_ID", raising=False)
     fake = _FakeSocket(running=["fyers"], cipher="old-expired-token")
+    monkeypatch.setattr(feed_keeper, "_row_token", lambda r: "fresh-token")
     monkeypatch.setattr(ds, "shared_socket", fake)
 
     async def rows():
@@ -163,16 +167,27 @@ def test_sensex_streams_from_fyers_not_yahoo():
 
 
 def test_login_changed_restarts_only_for_a_new_token(monkeypatch):
+    from market.data_socket import token_fingerprint
+
     monkeypatch.delenv("FEED_OWNER_USER_ID", raising=False)
-    rows = [_row("u1", encrypted_access_token="new-cipher")]
+    rows = [_row("u1", encrypted_access_token="cipher-a")]
+    plain = {"cipher-a": "new-token", "cipher-b": "new-token"}
+
+    def token_of(r):
+        return plain[r["encrypted_access_token"]]
+
+    old, new = token_fingerprint("old-expired-token"), token_fingerprint("new-token")
     # Feed started with the old (expired) token, then the user re-authed.
-    assert feed_keeper.login_changed(rows, "fyers", "old-cipher", NOW)
+    assert feed_keeper.login_changed(rows, "fyers", old, NOW, token_of)
     # Same token: leave the running feed alone.
-    assert not feed_keeper.login_changed(rows, "fyers", "new-cipher", NOW)
+    assert not feed_keeper.login_changed(rows, "fyers", new, NOW, token_of)
+    # Same token re-encrypted (new ciphertext): still no restart.
+    rows_b = [_row("u1", encrypted_access_token="cipher-b")]
+    assert not feed_keeper.login_changed(rows_b, "fyers", new, NOW, token_of)
     # Unknown start token, or the newest login is another broker: no restart.
-    assert not feed_keeper.login_changed(rows, "fyers", None, NOW)
-    assert not feed_keeper.login_changed(rows, "dhan", "old-cipher", NOW)
+    assert not feed_keeper.login_changed(rows, "fyers", None, NOW, token_of)
+    assert not feed_keeper.login_changed(rows, "dhan", old, NOW, token_of)
     # The new login is itself unusable: no restart.
-    expired = [_row("u1", encrypted_access_token="new-cipher",
+    expired = [_row("u1", encrypted_access_token="cipher-a",
                     token_expires_at=(NOW - timedelta(minutes=1)).isoformat())]
-    assert not feed_keeper.login_changed(expired, "fyers", "old-cipher", NOW)
+    assert not feed_keeper.login_changed(expired, "fyers", old, NOW, token_of)
