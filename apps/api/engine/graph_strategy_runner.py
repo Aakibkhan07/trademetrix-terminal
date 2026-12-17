@@ -83,11 +83,19 @@ async def _feed_loop(
     tick_queue: asyncio.Queue[Tick] = asyncio.Queue()
     live_feed_active = False
 
+    # The broker feed publishes index ticks under its spot symbol (NSE:NIFTY50-INDEX),
+    # and the shared socket routes a tick only to listeners of that exact symbol, so a
+    # builder strategy saved on "NIFTY" never got a tick (0 candles all day, Dec 17).
+    from engine.buyer_strategy_runner import _feed_keys
+
+    feed_keys = _feed_keys(symbol)
+
     async def tick_handler(tick: Tick) -> None:
-        if tick.symbol == symbol or tick.symbol.endswith(f":{symbol}"):
+        if tick.symbol in feed_keys or tick.symbol == symbol or tick.symbol.endswith(f":{symbol}"):
             await tick_queue.put(tick)
 
-    shared_socket.subscribe(symbol, tick_handler)
+    for key in feed_keys:
+        shared_socket.subscribe(key, tick_handler)
     logger.info("Graph runner subscribed to live tick feed for %s", strategy_id)
 
     seen_ids_key = f"graph_runner:{strategy_id}:seen_ids"
@@ -201,7 +209,8 @@ async def _feed_loop(
         logger.exception("Graph runner error for %s: %s", strategy_id, e)
         await record(strategy_id, "error", f"Runner error: {e}", level="error", user_id=user_id)
     finally:
-        shared_socket.unsubscribe(symbol, tick_handler)
+        for key in feed_keys:
+            shared_socket.unsubscribe(key, tick_handler)
         await strategy.on_stop()
 
 
