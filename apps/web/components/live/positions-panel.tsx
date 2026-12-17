@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { api } from '@/lib/api'
 import { useLiveData } from './use-live-data'
 import { WidgetFrame } from './widget-frame'
@@ -20,6 +20,65 @@ export function PositionsPanel({ offline, marketClosed }: { offline: boolean; ma
   const engine = useLiveData<{ positions: LivePosition[] }>(useCallback(async () => (await api.engine.positions()) as { positions: LivePosition[] }, []), { enabled: !offline })
   const paper = useLiveData<{ positions: LivePosition[] }>(useCallback(async () => (await api.paper.positions()) as { positions: LivePosition[] }, []), { enabled: !offline })
   const isPaper = tab === 'paper'
+
+  // Exit is two taps: the first arms the button, the second sends a market exit.
+  // A single tap on a phone card is too easy to hit by accident.
+  const [armed, setArmed] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
+  useEffect(() => {
+    if (!armed) return
+    const t = setTimeout(() => setArmed(null), 4000)
+    return () => clearTimeout(t)
+  }, [armed])
+  useEffect(() => {
+    if (!note) return
+    const t = setTimeout(() => setNote(null), 5000)
+    return () => clearTimeout(t)
+  }, [note])
+
+  const exitPosition = async (p: LivePosition) => {
+    if (armed !== p.symbol) { setArmed(p.symbol); return }
+    setArmed(null)
+    setBusy(p.symbol)
+    const sym = p.symbol.toUpperCase()
+    const optionType = sym.endsWith('CE') ? 'CE' : sym.endsWith('PE') ? 'PE' : undefined
+    const side = p.quantity > 0 ? 'SELL' : 'BUY'
+    const qty = Math.abs(p.quantity)
+    try {
+      const res = await api.engine.trade({
+        symbol: p.symbol, side, quantity: qty, price: 0,
+        exchange: sym.startsWith('BSE:') ? 'BSE' : 'NSE',
+        order_type: 'MARKET', product: p.product || 'INTRADAY',
+        instrument_type: optionType ? 'OPT' : sym.endsWith('FUT') ? 'FUT' : 'EQ',
+        option_type: optionType,
+        is_paper: isPaper, source: 'manual',
+      })
+      const r = (res || {}) as { success?: boolean; message?: string }
+      if (r.success === false) {
+        setNote({ ok: false, text: `Exit not placed: ${r.message || 'rejected'}` })
+      } else {
+        setNote({ ok: true, text: `Exit sent: ${side} ${qty} ${symbolName(p.symbol).name}` })
+      }
+      void (isPaper ? paper : engine).refresh()
+    } catch (e) {
+      setNote({ ok: false, text: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const exitButton = (p: LivePosition) => (
+    <button
+      type="button"
+      className={`t-btn t-btn-sm ${armed === p.symbol ? 't-btn-danger' : ''}`}
+      disabled={busy === p.symbol || offline}
+      onClick={() => exitPosition(p)}
+      style={{ minWidth: 64 }}
+    >
+      {busy === p.symbol ? 'Exiting…' : armed === p.symbol ? 'Confirm' : 'Exit'}
+    </button>
+  )
 
   const positions = isPaper ? (paper.data?.positions || []) : (engine.data?.positions || [])
   const loading = isPaper ? paper.loading : engine.loading
@@ -75,6 +134,9 @@ export function PositionsPanel({ offline, marketClosed }: { offline: boolean; ma
         </div>
       }
     >
+      {note && (
+        <div role="status" className={note.ok ? 't-up' : 't-down'} style={{ fontSize: 13, padding: '6px 2px' }}>{note.text}</div>
+      )}
       {openPositions.length > 0 && (
         <SectionLabel label="Open Positions" value={`${totalUnrealised >= 0 ? '+' : ''}${fmtInr(totalUnrealised)}`} up={totalUnrealised >= 0} />
       )}
@@ -92,13 +154,14 @@ export function PositionsPanel({ offline, marketClosed }: { offline: boolean; ma
                   LTP {fmtNum(ltp || undefined)}
                   {chg !== undefined && <span className={chg >= 0 ? 't-up' : 't-down'}> {chg >= 0 ? '+' : ''}{chg.toFixed(1)}%</span>}
                 </div>
+                <div style={{ marginTop: 6, textAlign: 'right' }}>{exitButton(p)}</div>
               </div>
             </div>
           ))}
         </div>
       )}
       <div className="tm-wide-only">
-        <Table head={['Symbol', 'Qty', 'Buy', 'LTP', 'Chg%', 'Unrealised P&L']}>
+        <Table head={['Symbol', 'Qty', 'Buy', 'LTP', 'Chg%', 'Unrealised P&L', '']}>
           {openRows.map(({ p, ltp, chg, pnl, label }) => (
             <tr key={p.symbol}>
               <td style={{ fontWeight: 600, fontSize: 14 }} title={p.symbol}>
@@ -110,6 +173,7 @@ export function PositionsPanel({ offline, marketClosed }: { offline: boolean; ma
               <td className="t-num">{fmtNum(ltp || undefined)}</td>
               <td className={`t-num ${chg !== undefined ? (chg >= 0 ? 't-up' : 't-down') : ''}`}>{chg !== undefined ? `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%` : '—'}</td>
               <td className={`t-num ${pnl >= 0 ? 't-up' : 't-down'}`} style={{ fontWeight: 700 }}>{pnl >= 0 ? '+' : ''}{fmtInr(pnl)}</td>
+              <td style={{ textAlign: 'right' }}>{exitButton(p)}</td>
             </tr>
           ))}
         </Table>

@@ -530,4 +530,8 @@ async def execute_order(
             )
         finally:
             _order_locks.pop(order.client_order_id, None)
-    return _oms_to_order_result(oms_order, order)
+    result = _oms_to_order_result(oms_order, order)
+    if result.success:
+        from application.services.copy_trading import schedule_copy
+        schedule_copy(user_id, order, source)
+    return result
