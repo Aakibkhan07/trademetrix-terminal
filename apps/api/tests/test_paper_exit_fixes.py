@@ -307,3 +307,9 @@ def test_order_total_value_is_derived_from_the_fill():
     assert o.model_dump(mode="json")["total_value"] == 472012.0
     o.total_value = 5.0
     assert o.model_dump(mode="json")["total_value"] == 5.0
+
+
+def test_auto_bracket_target_is_one_to_two():
+    from oms import manager as m
+
+    assert m.SL_PCT_DEFAULT * m.RR_TARGET_DEFAULT == pytest.approx(0.20)

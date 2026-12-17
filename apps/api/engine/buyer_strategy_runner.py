@@ -46,6 +46,51 @@ def _feed_keys(index_symbol: str) -> tuple[str, ...]:
     return (spot, bare) if spot and spot != bare else (bare,)
 
 
+WARMUP_DAYS = 6
+WARMUP_INTERVAL = "15m"
+
+
+def completed_candles(rows: list, now: datetime, interval_sec: int = 900) -> list:
+    """Candles from ``rows`` whose period has fully closed before ``now``, oldest first."""
+    from core.models import Candle
+
+    out = []
+    cutoff = now.timestamp() - interval_sec
+    for r in rows or []:
+        try:
+            c = r if isinstance(r, Candle) else Candle(**r)
+        except Exception:  # noqa: BLE001 - a malformed row is skipped
+            continue
+        ts = c.timestamp
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        if ts.timestamp() <= cutoff:
+            out.append(c)
+    out.sort(key=lambda c: c.timestamp)
+    return out
+
+
+async def _warm_up(instance, strategy_id: str, index_symbol: str, config: dict) -> None:
+    """Give a strategy the recent index history it would have had in a backtest."""
+    warm = getattr(instance, "warm_up", None)
+    if warm is None:
+        return
+    try:
+        from market.historical import historical_engine
+
+        exchange = "BSE" if index_symbol.upper() in ("SENSEX", "BANKEX") else "NSE"
+        user_id = config.get("user_id") or DEFAULT_USER_ID or None
+        rows = await historical_engine.get_historical(
+            index_symbol, exchange, interval=WARMUP_INTERVAL, days=WARMUP_DAYS, user_id=user_id,
+        )
+        candles = completed_candles(rows, datetime.now(timezone.utc))
+        taken = await warm(candles)
+        if taken:
+            logger.info("Warmed up %s with %d past %s candles", strategy_id, taken, WARMUP_INTERVAL)
+    except Exception as e:  # noqa: BLE001 - a strategy without history still runs
+        logger.warning("Warm-up failed for %s: %s", strategy_id, e)
+
+
 def _instrument_master_ready() -> bool:
     """True once the instrument master that lot sizes come from is installed.
 
@@ -359,6 +404,7 @@ class BuyerStrategyRunner:
         except Exception as e:
             logger.error("on_start failed for %s: %s", strategy_id, e)
             return
+        await _warm_up(instance, strategy_id, index_symbol, config)
 
         aggregator = CandleAggregator(index_symbol, CANDLE_INTERVAL)
         subscribe_keys = _feed_keys(index_symbol)

@@ -60,6 +60,12 @@ class TrendRiderBuyer(BuyerBase):
     async def on_candle(self, candle: Candle) -> Optional[SignalResult]:
         return await super().on_candle(candle)
 
+    async def warm_up(self, candles: list[Candle]) -> int:
+        if not candles:
+            return 0
+        self._candles = (list(candles) + self._candles)[-self._max_candles:]
+        return min(len(candles), self._max_candles)
+
     async def _handle_signal(self, reason: str) -> Optional[SignalResult]:
         await self._flatten(reason)
         await self._persist()

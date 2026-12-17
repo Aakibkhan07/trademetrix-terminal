@@ -297,6 +297,18 @@ class BuyerBase(BaseStrategy):
     async def _on_15m(self, candle: Candle) -> Optional[SignalResult]:
         ...
 
+    async def warm_up(self, candles: list[Candle]) -> int:
+        """Load completed 15-minute index candles from before this start into the
+        strategy's indicator history, without trading on them.
+
+        A backtest feeds candles across days without a break, so indicators that need
+        hours of history are ready at the open. A live start begins empty, and every
+        restart empties it again, so a strategy needing 22 candles could not trade on
+        the day it started. Subclasses that keep indicator history override this.
+        Returns how many candles were taken in.
+        """
+        return 0
+
     # ---------- shared helpers ----------
 
     async def _check_iv_gate(self) -> bool:

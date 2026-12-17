@@ -130,7 +130,16 @@ class MomentumBreakoutBuyer(BuyerBase):
             return
 
         avg_vol = sum(self.vols) / len(self.vols) if self.vols else 0
-        if avg_vol <= 0 or bar.volume <= self.bc.vol_mult * avg_vol:
+        if avg_vol <= 0 and bar.volume <= 0 and len(self.vols) >= 2 and not self.bc.backtest_mode:
+            # The live index feed carries no traded volume (an index has none), so
+            # every candle here has volume 0 and the volume check could never pass:
+            # the strategy would never enter. Without volume data the breakout
+            # itself is the signal.
+            if not getattr(self, "_no_volume_noted", False):
+                self._no_volume_noted = True
+                logger.info("%s: index feed has no volume; breakout entries skip the volume check",
+                            self.bc.strategy_id or self.name)
+        elif avg_vol <= 0 or bar.volume <= self.bc.vol_mult * avg_vol:
             return
 
         if bar.close > self.or_high and "CE" not in self.traded_dirs:

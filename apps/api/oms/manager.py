@@ -40,7 +40,7 @@ MAX_ACTIVE_ORDERS = 1000
 RECONCILE_INTERVAL_SECONDS = 5
 BRACKET_INTERVAL_SECONDS = 2
 SL_PCT_DEFAULT = 0.10
-RR_TARGET_DEFAULT = 1.5
+RR_TARGET_DEFAULT = 2.0  # target at 1:2, the lowest risk-reward the plans promise
 QUOTE_CACHE_TTL = 2.0
 
 def _is_index_symbol(symbol: str) -> bool:
@@ -1063,7 +1063,7 @@ class OrderManager:
     async def _attach_auto_bracket(self, order: OmniOrder) -> None:
         """Attach default SL/target protection to any filled order.
 
-        SL = entry -10% (BUY) / +10% (SELL); target = RR 1.5 against SL.
+        SL = entry -10% (BUY) / +10% (SELL); target = RR 2 against SL (1:2).
         Exit legs are placed by the bracket monitor loop on tick breach.
         """
         try:
