@@ -53,6 +53,19 @@ class SignalOptionBuyer(MomentumBreakoutBuyer):
         await self._signal.on_stop()
         await super().on_stop()
 
+    async def warm_up(self, candles: list[Candle]) -> int:
+        # The inner signal strategy keeps its own indicator history; feeding it the
+        # past candles only updates that history. Its signals are ignored here, so
+        # nothing is traded on a candle that has already closed.
+        taken = 0
+        for c in candles:
+            try:
+                await self._signal.on_candle(c)
+                taken += 1
+            except Exception as e:  # noqa: BLE001 - a bad candle skips one step of warm-up
+                logger.debug("%s: warm-up candle skipped: %s", self.bc.strategy_id, e)
+        return taken
+
     async def _on_15m(self, candle: Candle) -> Optional[SignalResult]:
         # A new day resets the phase to BUILDING_OR; this strategy has no opening
         # range, so it is ready to trade at once.
