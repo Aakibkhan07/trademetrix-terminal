@@ -108,19 +108,48 @@ async def _load_credential_rows() -> list[dict]:
     return list(res.data or [])
 
 
-async def ensure_feed_running(reason: str = "keeper") -> str | None:
-    """Start the shared feed if none is running. Returns the running broker, if any."""
-    from market.data_socket import shared_socket
+def login_changed(rows: list[dict], broker: str, started_cipher: str | None,
+                  now: datetime | None = None) -> bool:
+    """True when the login the feed would use now holds a different token than the running feed.
 
-    running = shared_socket.running_feeds()
-    if running:
-        return running[0]
+    A feed keeps the token it started with. If that token had expired, the feed gives up
+    on the broker and streams from the fallback for the rest of the day, so a morning
+    re-auth never reached it. A new token means the feed should restart on it.
+    """
+    if started_cipher is None:
+        return False
+    owner = pick_feed_owner(rows, now)
+    if owner is None or owner[1] != broker:
+        return False
+    for r in rows:
+        if (r.get("user_id"), r.get("broker")) == owner:
+            current = r.get("encrypted_access_token") or r.get("encrypted_secret_key") or ""
+            return bool(current) and current != started_cipher
+    return False
+
+
+async def ensure_feed_running(reason: str = "keeper") -> str | None:
+    """Start the shared feed if none is running, or restart it after a re-auth.
+
+    Returns the running broker, if any.
+    """
+    from market.data_socket import shared_socket
 
     try:
         rows = await _load_credential_rows()
     except Exception as e:  # noqa: BLE001 - a DB blip must not kill the keeper
         logger.warning("Feed keeper could not read broker logins: %s", e)
-        return None
+        running = shared_socket.running_feeds()
+        return running[0] if running else None
+
+    running = shared_socket.running_feeds()
+    if running:
+        broker = running[0]
+        if not login_changed(rows, broker, shared_socket.feed_token_cipher(broker)):
+            return broker
+        logger.info("Feed keeper: %s login refreshed after the feed started, restarting the feed", broker)
+        await shared_socket.stop_broker_feed(broker)
+        reason = "re-auth"
 
     owner = pick_feed_owner(rows)
     if owner is None:
