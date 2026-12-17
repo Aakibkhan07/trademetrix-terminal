@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 from datetime import UTC, datetime, time as dtime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
@@ -74,6 +75,39 @@ async def ping_keep_awake(urls: list[str] | None = None) -> int:
             except Exception as e:  # noqa: BLE001 - a failed ping must not stop the keeper
                 logger.warning("Keep-awake ping %s failed: %s", url, e)
     return ok
+
+
+#: Index symbols that tick every second while the market is open. When none of them has
+#: ticked for STALL_SEC the feed is treated as stuck and restarted.
+STALL_PROBES = ("NSE:NIFTY50-INDEX", "BSE:SENSEX-INDEX")
+STALL_SEC = int(os.getenv("FEED_STALL_SEC", "180"))
+#: Never restart a stalled feed more often than this, so a broker outage cannot cause a
+#: restart loop.
+STALL_RESTART_GAP_SEC = 300
+_last_feed_start: float = 0.0
+
+
+def market_open_ist(now: datetime | None = None) -> bool:
+    ist = (now or datetime.now(UTC)).astimezone(IST)
+    if ist.weekday() >= 5:
+        return False
+    return dtime(9, 16) <= ist.time() <= dtime(15, 29)
+
+
+def feed_stalled(ages: dict[str, float | None], seconds_since_start: float,
+                 now: datetime | None = None) -> bool:
+    """True when the market is open and no probe index has ticked for STALL_SEC.
+
+    ``ages`` maps each probe to seconds since its last tick (None: never ticked).
+    A feed younger than STALL_SEC is never called stalled.
+    """
+    if not market_open_ist(now) or seconds_since_start < STALL_SEC:
+        return False
+    for sym in STALL_PROBES:
+        age = ages.get(sym)
+        if age is not None and age <= STALL_SEC:
+            return False
+    return True
 
 
 def in_feed_window(now: datetime | None = None) -> bool:
@@ -202,14 +236,25 @@ async def ensure_feed_running(reason: str = "keeper") -> str | None:
         running = shared_socket.running_feeds()
         return running[0] if running else None
 
+    global _last_feed_start
     running = shared_socket.running_feeds()
     if running:
         broker = running[0]
-        if not login_changed(rows, broker, shared_socket.feed_token_hash(broker)):
-            return broker
-        logger.info("Feed keeper: %s login refreshed after the feed started, restarting the feed", broker)
-        await shared_socket.stop_broker_feed(broker)
-        reason = "re-auth"
+        if login_changed(rows, broker, shared_socket.feed_token_hash(broker)):
+            logger.info("Feed keeper: %s login refreshed after the feed started, restarting the feed", broker)
+            await shared_socket.stop_broker_feed(broker)
+            reason = "re-auth"
+        else:
+            since = time.monotonic() - _last_feed_start if _last_feed_start else float("inf")
+            status_fn = getattr(shared_socket, "feed_status", None)
+            ages = status_fn(list(STALL_PROBES)).get("seconds_since_last_tick", {}) if status_fn else {}
+            if not status_fn:
+                return broker
+            if not (feed_stalled(ages, since) and since >= STALL_RESTART_GAP_SEC):
+                return broker
+            logger.warning("Feed keeper: no index tick for %ss on %s (%s), restarting the feed", STALL_SEC, broker, ages)
+            await shared_socket.stop_broker_feed(broker)
+            reason = "stalled"
 
     owner = pick_feed_owner(rows)
     if owner is None:
@@ -227,6 +272,7 @@ async def ensure_feed_running(reason: str = "keeper") -> str | None:
         # Another caller started it between our check and now.
         running = shared_socket.running_feeds()
         return running[0] if running else None
+    _last_feed_start = time.monotonic()
     logger.info("Feed keeper started %s market feed (%s) with %d symbols", broker, reason, len(symbols))
     return broker
 
