@@ -51,7 +51,7 @@ function ParamInput({ def, value, onChange }: { def: ParamDef; value: unknown; o
         max={def.max ?? undefined}
         step={def.step ?? 'any'}
         onChange={e => onChange(e.target.value === '' ? null : Number(e.target.value))}
-        style={{ width: '100%', fontSize: 12, padding: '2px 4px', background: 'var(--bg-input, #0d1117)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', outline: 'none' }}
+        style={{ width: '100%', fontSize: 12, padding: '2px 4px', background: 'var(--bg-input, #101010)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', outline: 'none' }}
       />
     )
   }
@@ -60,7 +60,7 @@ function ParamInput({ def, value, onChange }: { def: ParamDef; value: unknown; o
       type="text"
       value={value === undefined || value === null ? '' : String(value)}
       onChange={e => onChange(e.target.value)}
-      style={{ width: '100%', fontSize: 12, padding: '2px 4px', background: 'var(--bg-input, #0d1117)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', outline: 'none' }}
+      style={{ width: '100%', fontSize: 12, padding: '2px 4px', background: 'var(--bg-input, #101010)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', outline: 'none' }}
     />
   )
 }

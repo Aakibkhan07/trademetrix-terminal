@@ -54,7 +54,7 @@ export default function AlertsPage() {
     <div>
       <div style={{ marginBottom: 20 }}>
         <h1 className="t-page-title">Price Alerts</h1>
-        <p className="t-sub" style={{ fontSize: 14 }}>Get notified when prices cross your target</p>
+        <p className="t-page-subtitle" style={{ marginTop: 4 }}>Get a notification the moment a price crosses your level.</p>
       </div>
 
       <div style={{ display: 'flex', gap: 10, marginBottom: 20 }}>

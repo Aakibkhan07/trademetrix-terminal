@@ -102,9 +102,9 @@ export default function RiskPage() {
         </div>
       )}
       <div>
-        <h1 style={{ fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 22, margin: 0, color: 'var(--text)' }}>Risk Control</h1>
-        <p style={{ color: 'var(--text-sub)', fontSize: 14, margin: '2px 0 0' }}>
-          Manage trading risk and safety controls
+        <h1 className="t-page-title" style={{ margin: 0 }}>Risk controls</h1>
+        <p className="t-page-subtitle" style={{ marginTop: 4 }}>
+          Set how much you can lose in a day, and stop all trading with one switch.
         </p>
       </div>
 

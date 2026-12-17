@@ -308,7 +308,7 @@ function RetentionSection() {
                         <td key={k} style={{ padding: '6px 10px', textAlign: 'right' }}>
                           <span style={{
                             color: pct >= 50 ? 'var(--green)' : pct >= 20 ? 'var(--amber)' : 'var(--text-faint)',
-                            background: pct >= 50 ? 'rgba(34,197,94,0.12)' : pct >= 20 ? 'rgba(245,158,11,0.12)' : 'transparent',
+                            background: pct >= 50 ? 'rgba(34,197,94,0.12)' : pct >= 20 ? 'rgba(255, 140, 26, 0.12)' : 'transparent',
                             borderRadius: 4, padding: '2px 6px',
                           }}>{pct}%</span>
                         </td>
@@ -514,7 +514,7 @@ function FeedbackSection() {
                   <td style={{ padding: '8px 12px', textAlign: 'center' }}>
                     <span style={{
                       display: 'inline-block', padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 600,
-                      background: f.status === 'resolved' ? 'rgba(34,197,94,0.15)' : f.status === 'triaged' ? 'rgba(245,158,11,0.15)' : f.status === 'wontfix' ? 'rgba(239,68,68,0.15)' : 'var(--violet-dim)',
+                      background: f.status === 'resolved' ? 'rgba(34,197,94,0.15)' : f.status === 'triaged' ? 'rgba(255, 140, 26, 0.15)' : f.status === 'wontfix' ? 'rgba(239,68,68,0.15)' : 'var(--violet-dim)',
                       color: f.status === 'resolved' ? 'var(--green)' : f.status === 'triaged' ? 'var(--amber)' : f.status === 'wontfix' ? 'var(--red)' : 'var(--violet)',
                     }}>{f.status}</span>
                   </td>

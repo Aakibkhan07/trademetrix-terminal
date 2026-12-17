@@ -98,13 +98,13 @@ export default function LivePage() {
       <div style={{ flex: 1, maxWidth: 1440, width: '100%', margin: '0 auto', padding: '12px 16px 32px', display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
           <div>
-            <h1 style={{ fontSize: 19, fontWeight: 700, margin: 0, letterSpacing: '-0.01em', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <h1 className="t-page-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
               <span style={{ width: 7, height: 7, borderRadius: '50%', background: conn.sseConnected ? 'var(--green)' : 'var(--amber)', boxShadow: conn.sseConnected ? '0 0 6px var(--green)' : 'none', display: 'inline-block' }} />
-              Live
+              Dashboard
               <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', padding: '1px 5px', borderRadius: 3, background: conn.isMarketOpen ? 'var(--green-dim)' : 'var(--amber-dim)', border: `1px solid ${conn.isMarketOpen ? 'var(--green-dim)' : 'var(--amber-dim)'}`, color: conn.isMarketOpen ? 'var(--green)' : 'var(--amber)' }}>{conn.isMarketOpen ? 'MARKET OPEN' : 'MARKET CLOSED'}</span>
             </h1>
             <div className="t-faint" style={{ fontSize: 13, marginTop: 3 }}>
-              Institutional cockpit — positions, orders, signals and risk in one view · <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-sub)' }}>{mountedClock ?? '--:--'} IST</span>
+              Your positions, orders, strategy signals and risk on one screen · <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-sub)' }}>{mountedClock ?? '--:--'} IST</span>
             </div>
           </div>
           <div className="t-faint" style={{ fontSize: 12, display: 'flex', gap: 10, alignItems: 'center' }}>

@@ -1,16 +1,16 @@
 /* Trade Metrix — Broker Connect
-   Locked design system: base #08090c, violet #8b5cf6, cyan #22d3ee,
+   Locked design system: base #08090c, violet #e6b43c, cyan #e6b43c,
    glassmorphism, DM Sans / Outfit, no italics anywhere. Vanilla CSS. */
 
 .tm-bc {
   --bg: #08090c;
   --panel: rgba(255, 255, 255, 0.03);
   --panel-brd: rgba(255, 255, 255, 0.08);
-  --violet: #8b5cf6;
-  --cyan: #22d3ee;
+  --violet: #e6b43c;
+  --cyan: #e6b43c;
   --txt: #e7e9ee;
   --txt-dim: #8b90a0;
-  --ok: #22d3ee;
+  --ok: #e6b43c;
   --warn: #f5a524;
   --err: #f87171;
 
@@ -54,11 +54,11 @@
   border-radius: 14px;
   background: linear-gradient(
     100deg,
-    rgba(34, 211, 238, 0.08),
-    rgba(139, 92, 246, 0.06)
+    rgba(230, 180, 60, 0.08),
+    rgba(230, 180, 60, 0.06)
   );
-  border: 1px solid rgba(34, 211, 238, 0.25);
-  box-shadow: 0 0 24px rgba(34, 211, 238, 0.08) inset;
+  border: 1px solid rgba(230, 180, 60, 0.25);
+  box-shadow: 0 0 24px rgba(230, 180, 60, 0.08) inset;
 }
 
 .tm-bc__connected-txt {
@@ -89,8 +89,8 @@
 
 .tm-bc__card:hover {
   transform: translateY(-2px);
-  border-color: rgba(139, 92, 246, 0.4);
-  box-shadow: 0 8px 30px rgba(139, 92, 246, 0.12);
+  border-color: rgba(230, 180, 60, 0.4);
+  box-shadow: 0 8px 30px rgba(230, 180, 60, 0.12);
 }
 
 .tm-bc__card-top {
@@ -125,8 +125,8 @@
 }
 .tm-bc__pill--live {
   color: var(--ok);
-  background: rgba(34, 211, 238, 0.08);
-  border-color: rgba(34, 211, 238, 0.3);
+  background: rgba(230, 180, 60, 0.08);
+  border-color: rgba(230, 180, 60, 0.3);
 }
 .tm-bc__pill--live .tm-bc__dot {
   background: var(--ok);
@@ -200,11 +200,11 @@
 .tm-bc__btn--primary {
   color: #0a0710;
   background: linear-gradient(100deg, var(--cyan), var(--violet));
-  box-shadow: 0 4px 20px rgba(139, 92, 246, 0.25);
+  box-shadow: 0 4px 20px rgba(230, 180, 60, 0.25);
 }
 .tm-bc__btn--primary:hover:not(:disabled) {
   filter: brightness(1.08);
-  box-shadow: 0 6px 26px rgba(139, 92, 246, 0.4);
+  box-shadow: 0 6px 26px rgba(230, 180, 60, 0.4);
 }
 .tm-bc__btn--reconnect {
   color: #0a0710;
@@ -249,8 +249,8 @@
 }
 .tm-bc__msg--success {
   color: var(--ok);
-  background: rgba(34, 211, 238, 0.08);
-  border-color: rgba(34, 211, 238, 0.25);
+  background: rgba(230, 180, 60, 0.08);
+  border-color: rgba(230, 180, 60, 0.25);
 }
 .tm-bc__msg--error {
   color: var(--err);

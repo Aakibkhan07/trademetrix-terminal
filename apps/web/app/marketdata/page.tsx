@@ -237,7 +237,7 @@ export default function MarketDataPage() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div className="t-row" style={{ alignItems: 'center', justifyContent: 'space-between' }}>
         <div>
-          <h1 style={{ fontSize: 24, fontWeight: 700, margin: 0, letterSpacing: '-0.02em' }}>Market Data</h1>
+          <h1 className="t-page-title" style={{ margin: 0 }}>Markets</h1>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2, fontSize: 14 }}>
             <span className={`t-dot ${FEED_LABEL[feed.kind].dot}`} />
             <span>{FEED_LABEL[feed.kind].text('broker' in feed ? feed.broker : undefined)}</span>

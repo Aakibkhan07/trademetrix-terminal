@@ -94,8 +94,8 @@ export default function AnalyticsPage() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div>
-        <h1 style={{ fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 22, margin: 0, color: 'var(--text)' }}>Analytics</h1>
-        <p style={{ color: 'var(--text-sub)', fontSize: 14, margin: '2px 0 0' }}>Performance metrics and trade analysis</p>
+        <h1 className="t-page-title" style={{ margin: 0 }}>Analytics</h1>
+        <p className="t-page-subtitle" style={{ marginTop: 4 }}>How your trading is doing: profit, win rate and the trades behind them.</p>
       </div>
 
       {/* KPI Row */}

@@ -191,8 +191,8 @@ export default function PaperTradingPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 8 }}>
         <div>
           <h1 className="t-page-title">Paper Trading</h1>
-          <p className="t-sub" style={{ fontSize: 16 }}>
-            Deploy strategies to the live paper account and watch fills, positions, and P&L in real time
+          <p className="t-page-subtitle" style={{ marginTop: 4 }}>
+            Strategies trade here with paper money on live prices. Every fill, position and rupee of P&amp;L shows as it happens.
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -207,7 +207,7 @@ export default function PaperTradingPage() {
       </div>
 
       {notice && (
-        <div style={{ background: 'color-mix(in srgb, var(--cyan) 6%, transparent)', border: '1px solid rgba(34,211,238,0.25)', borderRadius: 10, padding: '10px 14px', marginBottom: 20, fontSize: 14, color: 'var(--cyan)' }}>
+        <div style={{ background: 'color-mix(in srgb, var(--cyan) 6%, transparent)', border: '1px solid rgba(230, 180, 60, 0.25)', borderRadius: 10, padding: '10px 14px', marginBottom: 20, fontSize: 14, color: 'var(--cyan)' }}>
           {notice}
         </div>
       )}

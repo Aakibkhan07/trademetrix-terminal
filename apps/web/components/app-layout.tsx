@@ -4,7 +4,6 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { Suspense, useEffect, useState, useRef } from 'react'
 import { useAuth } from '@/lib/auth-context'
-import { useTheme } from '@/lib/use-theme'
 import { useMarketData } from '@/lib/use-market-data'
 import { api } from '@/lib/api'
 import { tracker, type TrackerNotification } from '@/lib/tracker'
@@ -133,7 +132,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const [notifs, setNotifs] = useState<TrackerNotification[]>([])
   const [unread, setUnread] = useState(0)
   const searchRef = useRef<HTMLInputElement>(null)
-  const { theme, toggleTheme } = useTheme()
   const { connected } = useMarketData()
 
   const isAuthenticated = !!user
@@ -282,7 +280,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       {/* Sidebar */}
       <nav className={`tm-sidebar${mobileOpen ? ' tm-open' : ''}`} style={{
         width: collapsed ? 'var(--sidebar-collapsed)' : 'var(--sidebar-width)',
-        background: 'var(--panel)',
+        background: '#050505',
         borderRight: '1px solid var(--border)',
         display: 'flex', flexDirection: 'column', flexShrink: 0,
         overflow: 'hidden',
@@ -292,17 +290,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         {/* Logo + Toggle */}
         <div style={{
           display: 'flex', alignItems: 'center',
-          padding: collapsed ? '8px 6px' : '8px 10px',
+          padding: collapsed ? '8px 6px' : '8px 12px',
           borderBottom: '1px solid var(--border)',
-          gap: 6, height: 40, boxSizing: 'border-box',
+          gap: 8, height: 'var(--header-height)', boxSizing: 'border-box',
         }}>
           {!collapsed && (
             <Link href={isAdmin ? '/dashboard' : '/live'} style={{
               display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none', flex: 1, minWidth: 0,
             }}>
-              <Logo size={20} />
+              <Logo size={24} />
               <span style={{
-                fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 700,
+                fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 750, letterSpacing: '-0.02em',
                 background: 'var(--gradient-primary)',
                 WebkitBackgroundClip: 'text',
                 WebkitTextFillColor: 'transparent',
@@ -354,10 +352,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           {sections.map((section) => (
             <div key={section.label}>
               {(!collapsed || mobileOpen) && (
-                <div style={{ padding: '6px 10px 1px' }}>
+                <div style={{ padding: '14px 14px 4px' }}>
                   <div style={{
-                    fontSize: 11, fontWeight: 700, textTransform: 'uppercase',
-                    letterSpacing: '0.10em', color: 'var(--text-faint)',
+                    fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase',
+                    letterSpacing: '0.14em', color: 'rgba(230, 180, 60, 0.6)',
                   }}>{section.label}</div>
                 </div>
               )}
@@ -370,14 +368,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                      aria-current={active ? 'page' : undefined}
                      onClick={() => setMobileOpen(false)}
                       style={{
-                       display: 'flex', alignItems: 'center', gap: 6,
-                       padding: collapsed && !mobileOpen ? '6px' : '4px 10px',
-                       margin: collapsed && !mobileOpen ? '1px 4px' : '0 4px',
+                       display: 'flex', alignItems: 'center', gap: 10,
+                       padding: collapsed && !mobileOpen ? '8px' : '7px 12px',
+                       margin: collapsed && !mobileOpen ? '2px 6px' : '1px 8px',
                        borderRadius: 'var(--radius-sm)',
-                       color: active ? 'var(--cyan)' : 'var(--text-sub)',
-                       fontSize: active ? 11 : 10, fontWeight: 700,
+                       color: active ? 'var(--gold-light)' : 'var(--text-sub)',
+                       fontSize: 13, fontWeight: active ? 700 : 550,
                        textDecoration: 'none',
-                       background: active ? 'var(--cyan-dim)' : 'transparent',
+                       background: active ? 'linear-gradient(90deg, rgba(255, 140, 26, 0.16), rgba(230, 180, 60, 0.04))' : 'transparent',
+                       boxShadow: active ? 'inset 3px 0 0 var(--cyan)' : 'none',
                        transition: 'all var(--transition-fast)',
                        justifyContent: collapsed && !mobileOpen ? 'center' : 'flex-start',
                      }}
@@ -443,7 +442,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         {/* Top Navbar */}
         <header className="tm-topbar" style={{
           height: 'var(--header-height)', display: 'flex', alignItems: 'center',
-          padding: '0 var(--space-2)', background: 'var(--bg-2)',
+          padding: '0 var(--space-3)', background: '#000',
           borderBottom: '1px solid var(--border)', gap: 6, flexShrink: 0,
         }}>
           {/* Hamburger (mobile) */}
@@ -507,22 +506,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
           {/* Broker connection status */}
           <span className="tm-broker-widget"><BrokerStatusWidget /></span>
-
-          {/* Theme toggle */}
-          <button onClick={toggleTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} style={{
-            width: 26, height: 26, borderRadius: 'var(--radius-sm)',
-            border: '1px solid var(--border)', background: 'transparent',
-            color: 'var(--text-sub)', cursor: 'pointer',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: 14, flexShrink: 0,
-            transition: 'all var(--transition-fast)',
-          }}
-            onMouseEnter={e => { e.currentTarget.style.color = 'var(--text)'; e.currentTarget.style.borderColor = 'var(--border-hi)' }}
-            onMouseLeave={e => { e.currentTarget.style.color = 'var(--text-sub)'; e.currentTarget.style.borderColor = 'var(--border)' }}
-            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-          >
-            {theme === 'dark' ? '☀' : '☽'}
-          </button>
 
           {/* Notifications */}
           <div style={{ position: 'relative' }}>
@@ -826,7 +809,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           {[
             { href: '/live', label: 'Home' },
             { href: '/trade', label: 'Trade' },
-            { href: '/strategies', label: 'Algos' },
+            { href: '/strategies', label: 'Strategies' },
             { href: '/settings', label: 'More' },
           ].map(t => {
             const active = isActive_(t.href)

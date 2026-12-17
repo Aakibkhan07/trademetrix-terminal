@@ -263,7 +263,7 @@ function BacktestChart({ points, height = 170, color = 'var(--green)', mode = 'e
         ref={tooltipRef}
         style={{
           display: 'none', position: 'absolute', pointerEvents: 'none', zIndex: 5,
-          background: colorVar('--bg-secondary', '#1e1e2f'), color: colorVar('--text', '#eee'),
+          background: colorVar('--bg-secondary', '#1a1a1a'), color: colorVar('--text', '#eee'),
           padding: '3px 6px', borderRadius: 4, fontSize: 12, fontFamily: 'var(--font-mono)',
         }}
       />
@@ -298,7 +298,7 @@ function TradeChart({ candles, view, replaying, onReplayEnd }: {
       height: 280,
       layout: {
         background: { type: ColorType.Solid, color: 'transparent' },
-        textColor: colorVar('--text-sub', '#8888a0'),
+        textColor: colorVar('--text-sub', '#a89f90'),
         fontSize: 12,
         fontFamily: 'var(--font-mono)',
       },
@@ -433,7 +433,7 @@ function TradeChart({ candles, view, replaying, onReplayEnd }: {
         ref={tooltipRef}
         style={{
           display: 'none', position: 'absolute', pointerEvents: 'none', zIndex: 5,
-          background: colorVar('--bg-secondary', '#1e1e2f'), color: colorVar('--text', '#eee'),
+          background: colorVar('--bg-secondary', '#1a1a1a'), color: colorVar('--text', '#eee'),
           border: '1px solid var(--border)', padding: '6px 8px', borderRadius: 6,
           fontSize: 12, fontFamily: 'var(--font-mono)', width: 250, lineHeight: 1.5,
         }}
@@ -466,7 +466,7 @@ function RiskChart({ timeline, height = 190 }: { timeline: BTRiskTimelinePoint[]
       height,
       layout: {
         background: { type: ColorType.Solid, color: 'transparent' },
-        textColor: colorVar('--text-sub', '#8888a0'),
+        textColor: colorVar('--text-sub', '#a89f90'),
         fontSize: 12,
         fontFamily: 'var(--font-sans)',
       },
@@ -502,9 +502,9 @@ function RiskChart({ timeline, height = 190 }: { timeline: BTRiskTimelinePoint[]
     capitalSeries.setData(series.capital)
 
     const exposureSeries: ISeriesApi<'Area'> = chart.addSeries(AreaSeries, {
-      lineColor: colorVar('--cyan', '#f59e0b'),
-      topColor: mix(colorVar('--cyan', '#f59e0b'), 18),
-      bottomColor: mix(colorVar('--cyan', '#f59e0b'), 0),
+      lineColor: colorVar('--cyan', '#ff8c1a'),
+      topColor: mix(colorVar('--cyan', '#ff8c1a'), 18),
+      bottomColor: mix(colorVar('--cyan', '#ff8c1a'), 0),
       lineWidth: 1,
       priceLineVisible: false,
       priceFormat: {
@@ -566,7 +566,7 @@ function RiskChart({ timeline, height = 190 }: { timeline: BTRiskTimelinePoint[]
         ref={tooltipRef}
         style={{
           display: 'none', position: 'absolute', pointerEvents: 'none', zIndex: 5,
-          background: colorVar('--bg-secondary', '#1e1e2f'), color: colorVar('--text', '#eee'),
+          background: colorVar('--bg-secondary', '#1a1a1a'), color: colorVar('--text', '#eee'),
           padding: '3px 6px', borderRadius: 4, fontSize: 12, fontFamily: 'var(--font-mono)',
         }}
       />
@@ -1161,8 +1161,8 @@ function BacktestContent() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
-          <h1 style={{ fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 22, margin: 0, color: 'var(--text)' }}>Backtest Engine</h1>
-          <p style={{ color: 'var(--text-sub)', fontSize: 14, margin: '2px 0 0' }}>Institutional-grade backtesting for Indian markets — costs, corporate actions, continuous futures</p>
+          <h1 className="t-page-title" style={{ margin: 0 }}>Backtest</h1>
+          <p className="t-page-subtitle" style={{ marginTop: 4 }}>See how a strategy would have traded on past prices, with brokerage and taxes counted.</p>
         </div>
         {result?.run_id && (
           <div style={{ fontSize: 12, color: 'var(--text-faint)', fontFamily: 'var(--font-mono)' }}>
@@ -1800,7 +1800,7 @@ function BacktestContent() {
                 <div style={{ fontSize: 12, color: 'var(--text-faint)', marginBottom: 4, fontWeight: 700 }}>Risk State Over Time</div>
                 <div style={{ display: 'flex', gap: 14, fontSize: 12, color: 'var(--text-faint)', marginBottom: 6, flexWrap: 'wrap' }}>
                   <span style={{ color: colorVar('--green', '#34d399') }}>— capital remaining</span>
-                  <span style={{ color: colorVar('--cyan', '#f59e0b') }}>— exposure</span>
+                  <span style={{ color: colorVar('--cyan', '#ff8c1a') }}>— exposure</span>
                   <span style={{ color: colorVar('--red', '#ef4444') }}>— drawdown %</span>
                 </div>
                 <RiskChart timeline={risk.timeline} />

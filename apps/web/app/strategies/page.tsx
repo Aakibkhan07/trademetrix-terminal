@@ -199,9 +199,9 @@ export default function StrategiesPage() {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 8 }}>
         <div>
-          <h1 className="t-page-title">Strategy Console</h1>
-          <p className="t-sub" style={{ fontSize: 16 }}>
-            Create, validate, deploy, and monitor — Draft → Backtested → Ready → Paper → Live
+          <h1 className="t-page-title">Strategies</h1>
+          <p className="t-page-subtitle" style={{ marginTop: 4 }}>
+            Pick a strategy, test it on past data, then run it in paper mode on live prices.
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -215,7 +215,7 @@ export default function StrategiesPage() {
       </div>
 
       {strategies.length === 0 && builderStrategies.length === 0 && !loading && (
-        <div style={{ background: 'color-mix(in srgb, var(--cyan) 6%, transparent)', border: '1px solid rgba(34,211,238,0.25)', borderRadius: 10, padding: '12px 16px', marginBottom: 20, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ background: 'color-mix(in srgb, var(--cyan) 6%, transparent)', border: '1px solid rgba(230, 180, 60, 0.25)', borderRadius: 10, padding: '12px 16px', marginBottom: 20, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
             <p style={{ margin: 0, fontSize: 16, color: 'var(--cyan)', fontWeight: 500 }}>No strategies yet</p>
             <p style={{ margin: '2px 0 0', fontSize: 14, color: 'var(--text-faint)' }}>Create your first strategy or explore the built-in types below.</p>

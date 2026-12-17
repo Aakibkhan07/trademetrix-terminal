@@ -192,7 +192,7 @@ export default function PortfolioPage() {
     <div style={{ display: 'flex', flexDirection: 'column' }}>
       <div style={{ flex: 1, maxWidth: 1080, width: '100%', margin: '0 auto', padding: '20px 24px 40px', display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div>
-          <h1 style={{ fontSize: 24, fontWeight: 700, margin: 0, letterSpacing: '-0.02em' }}>Portfolio</h1>
+          <h1 className="t-page-title" style={{ margin: 0 }}>Portfolio</h1>
           <div className="t-faint" style={{ fontSize: 14, marginTop: 2 }}>
             {greeting}{user?.full_name ? `, ${user.full_name.split(' ')[0]}` : ''}{greeting ? ' · ' : ''}{now ? now.toLocaleDateString('en-IN', { weekday: 'long', day: '2-digit', month: 'long' }) : ''}
           </div>

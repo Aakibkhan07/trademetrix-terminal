@@ -105,7 +105,7 @@
 .t-header-nav-item.active {
   background: var(--cyan-dim);
   color: var(--cyan);
-  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.30);
+  box-shadow: inset 0 0 0 1px rgba(255, 140, 26, 0.30);
 }
 .t-header-user {
   display: flex;
@@ -241,7 +241,7 @@
 .t-nav-item.active {
   color: var(--text);
   background: var(--cyan-dim);
-  border-color: rgba(245, 158, 11, 0.25);
+  border-color: rgba(255, 140, 26, 0.25);
 }
 .t-nav-icon {
   width: 16px;
@@ -448,7 +448,7 @@
 .t-btn-group .t-btn.active {
   background: var(--cyan-dim);
   color: var(--cyan);
-  border-color: rgba(245, 158, 11, 0.30);
+  border-color: rgba(255, 140, 26, 0.30);
 }
 
 /* ===== INPUTS ===== */
@@ -466,7 +466,7 @@
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
   height: 28px;
 }
-.t-input:focus { border-color: var(--cyan); box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.15); }
+.t-input:focus { border-color: var(--cyan); box-shadow: 0 0 0 2px rgba(255, 140, 26, 0.15); }
 .t-input::placeholder { color: var(--text-faint); }
 .t-select {
   width: 100%;
@@ -483,12 +483,12 @@
   height: 28px;
   -webkit-appearance: none;
   appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' fill='%238e8aa6'%3E%3Cpath d='M0 0l4 5 4-5z'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' fill='%23e6b43c'%3E%3Cpath d='M0 0l4 5 4-5z'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 8px center;
   padding-right: 24px;
 }
-.t-select:focus { border-color: var(--cyan); box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.15); }
+.t-select:focus { border-color: var(--cyan); box-shadow: 0 0 0 2px rgba(255, 140, 26, 0.15); }
 .t-label {
   font-size: 12px;
   color: var(--text-sub);
@@ -604,11 +604,11 @@
   letter-spacing: 0.06em;
   line-height: 1.4;
 }
-.t-badge-cyan { background: var(--cyan-dim); color: var(--cyan); border: 1px solid rgba(245, 158, 11, 0.25); }
+.t-badge-cyan { background: var(--cyan-dim); color: var(--cyan); border: 1px solid rgba(255, 140, 26, 0.25); }
 .t-badge-green { background: var(--green-dim); color: var(--green); border: 1px solid rgba(52, 211, 153, 0.28); }
 .t-badge-red { background: var(--red-dim); color: var(--red); border: 1px solid rgba(248, 113, 113, 0.28); }
 .t-badge-amber { background: var(--amber-dim); color: var(--amber); border: 1px solid rgba(251, 191, 36, 0.28); }
-.t-badge-violet { background: var(--violet-dim); color: #b79bfa; border: 1px solid rgba(139, 92, 246, 0.25); }
+.t-badge-violet { background: var(--violet-dim); color: var(--gold-light); border: 1px solid rgba(230, 180, 60, 0.25); }
 .t-badge-sub { background: var(--panel); color: var(--text-sub); border: 1px solid var(--border); }
 
 /* ===== DOT ===== */
@@ -685,7 +685,7 @@
 .t-chip.active {
   background: var(--cyan-dim);
   color: var(--cyan);
-  border-color: rgba(245, 158, 11, 0.25);
+  border-color: rgba(255, 140, 26, 0.25);
 }
 
 /* ===== KILL SWITCH ===== */
@@ -757,7 +757,7 @@
 .t-tab.active {
   background: var(--cyan-dim);
   color: var(--cyan);
-  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.30);
+  box-shadow: inset 0 0 0 1px rgba(255, 140, 26, 0.30);
   border-bottom: none;
 }
 
@@ -847,7 +847,7 @@
 .t-chart-btn.active {
   background: var(--cyan-dim);
   color: var(--cyan);
-  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.30);
+  box-shadow: inset 0 0 0 1px rgba(255, 140, 26, 0.30);
 }
 .t-chart-area {
   padding: var(--space-1) var(--space-2) var(--space-3);
@@ -1190,7 +1190,7 @@
 .t-btn-active {
   background: var(--cyan-dim);
   color: var(--cyan);
-  border-color: rgba(245, 158, 11, 0.30);
+  border-color: rgba(255, 140, 26, 0.30);
 }
 .t-input-xs {
   height: 22px;
@@ -1223,7 +1223,7 @@
 .t-mode-btn.active-paper {
   background: var(--cyan-dim);
   color: var(--cyan);
-  box-shadow: 0 0 10px rgba(245, 158, 11, 0.20), inset 0 0 0 1px rgba(245, 158, 11, 0.30);
+  box-shadow: 0 0 10px rgba(255, 140, 26, 0.20), inset 0 0 0 1px rgba(255, 140, 26, 0.30);
 }
 .t-mode-btn.active-live {
   background: var(--red-dim);
@@ -1312,7 +1312,7 @@
 .t-seg-btn.active {
   background: var(--cyan-dim);
   color: var(--cyan);
-  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.30);
+  box-shadow: inset 0 0 0 1px rgba(255, 140, 26, 0.30);
 }
 .t-seg-btn.buy.active {
   background: var(--green-dim);
@@ -1418,3 +1418,104 @@
   .tm-index-tile .tm-index-value { font-size: 15px; }
   .tm-index-tile .tm-index-chg { font-size: 11px; }
 }
+
+/* =====================================================================
+   BLACK, ORANGE & GOLD — redesign layer (Dec 2026)
+   Sits after every rule above so it wins on equal specificity. Panels are
+   solid, the one action colour is orange, gold marks what is selected.
+   ===================================================================== */
+
+/* Panels: solid black cards with a warm hairline and a faint gold top edge. */
+.t-panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 1px 0 rgba(246, 210, 122, 0.05);
+}
+.t-panel-header { padding: var(--space-4) var(--space-4) var(--space-1); }
+.t-panel-title {
+  font-size: var(--text-md);
+  font-weight: 650;
+  letter-spacing: 0;
+}
+.t-panel-body { padding: var(--space-3) var(--space-4) var(--space-4); }
+
+/* Page titles: larger, with a short orange-to-gold rule under them. */
+.t-page-title { font-size: var(--text-2xl); letter-spacing: -0.02em; }
+.t-page-subtitle { font-size: var(--text-sm); color: var(--text-sub); }
+
+/* Buttons */
+.t-btn {
+  height: 32px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  border: 1px solid var(--border-2);
+  font-weight: 650;
+}
+.t-btn:hover { border-color: var(--border-hi); background: var(--panel-raised); color: var(--text); }
+.t-btn-primary,
+.btn-primary {
+  background: var(--gradient-accent);
+  color: #000;
+  border: none;
+  font-weight: 750;
+}
+.t-btn-primary:hover,
+.btn-primary:hover { filter: brightness(1.06); box-shadow: var(--shadow-glow); color: #000; }
+.t-btn-ghost { background: transparent; border-color: transparent; }
+.t-btn-sm { height: 26px; padding: 0 10px; }
+.t-btn-xs { height: 20px; padding: 0 6px; }
+.t-btn-group .t-btn.active {
+  background: var(--gold-dim);
+  color: var(--gold-light);
+  border-color: rgba(230, 180, 60, 0.45);
+}
+
+/* Inputs */
+.t-input,
+.t-select {
+  height: 34px;
+  background: #0d0d0d;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-sm);
+  padding-left: var(--space-3);
+}
+.t-input:focus,
+.t-select:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(255, 140, 26, 0.18); }
+.t-label { color: var(--text-sub); letter-spacing: 0.06em; }
+
+/* Tables: gold column headings, calm hover. */
+.t-table th { color: rgba(230, 180, 60, 0.75); letter-spacing: 0.08em; font-size: 11px; }
+.t-table td { border-bottom-color: var(--border); }
+.t-table tr:hover td { background: rgba(255, 140, 26, 0.05); }
+
+/* Tabs: the open tab is gold. */
+.t-tabs { background: #0b0b0b; border-color: var(--border-2); border-radius: var(--radius-md); padding: 3px; }
+.t-tab { padding: 5px 12px; border-radius: var(--radius-sm); }
+.t-tab.active { background: var(--gold-dim); color: var(--gold-light); box-shadow: inset 0 0 0 1px rgba(230, 180, 60, 0.4); }
+
+/* Badges */
+.t-badge-cyan { background: var(--cyan-dim); color: var(--cyan); border-color: rgba(255, 140, 26, 0.35); }
+.t-badge-violet,
+.t-badge-amber { background: var(--gold-dim); color: var(--gold-light); border-color: rgba(230, 180, 60, 0.35); }
+
+/* Stats */
+.t-stat-label { color: var(--text-sub); letter-spacing: 0.06em; }
+.t-stat-value { color: var(--text); }
+
+/* Modals */
+.t-modal-overlay { background: rgba(0, 0, 0, 0.78); backdrop-filter: blur(4px); }
+.t-modal {
+  background: #0b0b0b;
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(246, 210, 122, 0.06);
+}
+
+/* Links read as gold so orange stays for actions. */
+a { color: var(--gold-light); }
+a:hover { color: var(--cyan); }
+
+/* Focus ring */
+:focus-visible { outline-color: var(--gold); }

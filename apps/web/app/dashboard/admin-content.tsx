@@ -455,7 +455,7 @@ function UsersTab() {
           />
           {usersLoading && Array.from({ length: 5 }).map((_, i) => <SkeletonCard key={i} />)}
           {!usersLoading && filteredUsers.length === 0 && (
-            <div style={{ background: 'color-mix(in srgb, var(--cyan) 6%, transparent)', border: '1px solid rgba(34,211,238,0.25)', borderRadius: 10, padding: '12px 16px' }}>
+            <div style={{ background: 'color-mix(in srgb, var(--cyan) 6%, transparent)', border: '1px solid rgba(230, 180, 60, 0.25)', borderRadius: 10, padding: '12px 16px' }}>
               <p style={{ margin: 0, fontSize: 14, color: 'var(--cyan)', fontWeight: 500 }}>
                 {search ? 'No matching users' : 'No users found'}
               </p>

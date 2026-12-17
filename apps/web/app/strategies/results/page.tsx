@@ -134,7 +134,7 @@ export default function StrategyResultsPage() {
   return (
     <div style={{ maxWidth: 1100, margin: '0 auto', padding: '16px 12px 40px' }}>
       <div style={{ marginBottom: 16 }}>
-        <h1 style={{ fontSize: 24, fontWeight: 800, margin: 0 }}>Strategy results</h1>
+        <h1 className="t-page-title" style={{ margin: 0 }}>Strategy results</h1>
         <p className="t-faint" style={{ margin: '6px 0 0', fontSize: 14, lineHeight: 1.5 }}>
           Every strategy is tested twice before it runs for you: on past data it was tuned on, then on a later
           period it never saw. Only the second test is shown here, next to its paper trades on live NIFTY and SENSEX prices.
