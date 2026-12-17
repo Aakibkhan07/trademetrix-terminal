@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 from datetime import UTC, datetime
@@ -45,6 +46,8 @@ class PortfolioManager:
         self._initialized = True
         self._states: dict[str, PortfolioState] = {}
         self._broker_adapters: dict[str, BrokerExecutionAdapter] = {}
+        self._refreshed_at: dict[str, float] = {}
+        self._refreshing: dict[str, asyncio.Task[PortfolioState]] = {}
 
     async def get_positions(self, user_id: str, broker: str) -> list[PortfolioPosition]:
         state = await self._ensure_state(user_id, broker)
@@ -127,6 +130,30 @@ class PortfolioManager:
             brokers=brokers,
         )
 
+    async def refresh_recent(self, user_id: str, broker: str, max_age: float = 3.0) -> PortfolioState:
+        """Refresh for screens that only read: reuse a refresh finished in the last
+        ``max_age`` seconds, or join one already running, instead of starting another.
+
+        The positions and funds panels poll every few seconds, often at the same moment,
+        and each full refresh reads positions, holdings, funds and orders. Order paths
+        keep calling :meth:`refresh`, which always reads fresh.
+        """
+        key = _state_key(user_id, broker)
+        running = self._refreshing.get(key)
+        if running is not None and not running.done():
+            return await asyncio.shield(running)
+        state = self._states.get(key)
+        done_at = self._refreshed_at.get(key)
+        if state is not None and done_at is not None and time.monotonic() - done_at < max_age:
+            return state
+        task = asyncio.ensure_future(self.refresh(user_id, broker))
+        self._refreshing[key] = task
+        try:
+            return await asyncio.shield(task)
+        finally:
+            if self._refreshing.get(key) is task and task.done():
+                self._refreshing.pop(key, None)
+
     async def refresh(self, user_id: str, broker: str) -> PortfolioState:
         sync_start = time.monotonic()
         state = self._states.get(_state_key(user_id, broker))
@@ -141,7 +168,6 @@ class PortfolioManager:
             portfolio_metrics.record_sync(broker, (time.monotonic() - sync_start) * 1000, False)
             return state
 
-        import asyncio
         pos_res, hold_res, funds_res, orders_res = await asyncio.gather(
             adapter.get_positions(), adapter.get_holdings(),
             adapter.get_funds(), adapter.get_orders(),
@@ -186,6 +212,7 @@ class PortfolioManager:
 
         self._publish_event("PortfolioUpdated", user_id, broker, state)
         self._publish_canonical_snapshot(state, user_id, broker)
+        self._refreshed_at[_state_key(user_id, broker)] = time.monotonic()
         return state
 
     async def reconcile(self, user_id: str, broker: str) -> ReconciliationResult:

@@ -77,7 +77,7 @@ class PositionService:
             # user's real broker account on a paper screen.
             broker = "paper"
             try:
-                await portfolio_manager.refresh(user_id, broker)
+                await portfolio_manager.refresh_recent(user_id, broker)
                 positions = await portfolio_manager.get_positions(user_id, broker)
                 return [p.model_dump() for p in positions]
             except Exception:
