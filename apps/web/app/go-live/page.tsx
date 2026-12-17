@@ -266,7 +266,7 @@ export default function GoLivePage() {
           <input className="t-input" value={symbols} onChange={e => setSymbols(e.target.value)} />
           <p className="t-faint" style={{ fontSize: 13, marginTop: 10 }}>
             🛡️ Risk guardrails stay active: daily loss limit, max drawdown halt, exposure caps and the emergency kill switch
-            (see Risk Control). {tgLinked === false && 'Connect Telegram in Settings to get every fill alert on your phone.'}
+            (see Risk controls). {tgLinked === false && 'Connect Telegram in Settings to get every fill alert on your phone.'}
           </p>
         </div>
       )}

@@ -39,7 +39,7 @@ export default function BlockPalette({ blocks, onAdd, onAddAtCenter }: Props) {
           placeholder="Search blocks…"
           style={{
             marginTop: 6, width: '100%', padding: '4px 8px', fontSize: 13, borderRadius: 'var(--radius-sm)',
-            border: '1px solid var(--border)', background: 'var(--bg-input, #0d1117)', color: 'var(--text)',
+            border: '1px solid var(--border)', background: 'var(--bg-input, #101010)', color: 'var(--text)',
             outline: 'none',
           }}
         />

@@ -174,7 +174,7 @@ export default function StrategyCatalogPage() {
 
       {!loading && !error && filtered.length === 0 && (
         <div style={{
-          background: 'color-mix(in srgb, var(--cyan) 6%, transparent)', border: '1px solid rgba(34,211,238,0.25)',
+          background: 'color-mix(in srgb, var(--cyan) 6%, transparent)', border: '1px solid rgba(230, 180, 60, 0.25)',
           borderRadius: 10, padding: '12px 16px', marginBottom: 20,
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
         }}>

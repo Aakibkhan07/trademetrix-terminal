@@ -29,12 +29,12 @@ export const viewport = {
   initialScale: 1,
   maximumScale: 5,
   viewportFit: 'cover' as const,
-  themeColor: 'var(--bg)',
+  themeColor: '#000000',
 }
 
 export const metadata: Metadata = {
   title: { default: 'TradeMetrix Terminal', template: '%s | TradeMetrix' },
-  description: 'Multi-broker algorithmic trading platform with AI-powered strategies, real-time market data, and automated execution.',
+  description: 'Algo trading terminal for Nifty and Sensex options: ready strategies, backtests and paper trading on live market prices.',
   manifest: '/manifest.json',
   appleWebApp: { capable: true, statusBarStyle: 'black-translucent', title: 'TradeMetrix' },
   icons: {
@@ -44,15 +44,15 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title: 'TradeMetrix Terminal',
-    description: 'Multi-broker algorithmic trading platform with AI-powered strategies, real-time market data, and automated execution.',
-    url: 'https://ai.trademetrix.co',
+    description: 'Algo trading terminal for Nifty and Sensex options: ready strategies, backtests and paper trading on live market prices.',
+    url: 'https://app.trademetrix.co',
     siteName: 'TradeMetrix',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
     title: 'TradeMetrix Terminal',
-    description: 'Multi-broker algorithmic trading platform with AI-powered strategies.',
+    description: 'Algo trading terminal for Nifty and Sensex options, paper trading on live prices.',
   },
   robots: { index: true, follow: true },
   keywords: ['trading', 'algorithmic trading', 'stock market', 'broker', 'Fyers', 'Zerodha', 'Angel One', 'automated trading'],

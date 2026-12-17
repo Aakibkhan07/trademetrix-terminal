@@ -63,7 +63,8 @@ export interface UIState {
 
 const getInitialTheme = (): Theme => {
   if (typeof window !== 'undefined') {
-    return (localStorage.getItem('theme') as Theme) || 'dark'
+    // Dark only since the black and gold redesign.
+    localStorage.removeItem('theme')
   }
   return 'dark'
 }
@@ -119,10 +120,9 @@ export const useUIStore = create<UIState>((set, get) => ({
 
   toggleSidebar: () => set(s => ({ sidebarCollapsed: !s.sidebarCollapsed })),
 
-  setTheme: (theme) => {
-    localStorage.setItem('theme', theme)
-    document.documentElement.setAttribute('data-theme', theme)
-    set({ theme })
+  setTheme: () => {
+    document.documentElement.setAttribute('data-theme', 'dark')
+    set({ theme: 'dark' })
   },
 
   addToast: (type, message, duration = 4000) => {

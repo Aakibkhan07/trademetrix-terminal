@@ -250,8 +250,8 @@ export default function AuthPage() {
       <div style={{
         position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 0,
         background: `
-          radial-gradient(900px 900px at -260px -420px, var(--violet-dim), transparent 62%),
-          radial-gradient(800px 800px at calc(100% + 220px) calc(100% + 420px), var(--cyan-dim), transparent 62%)
+          radial-gradient(700px 520px at 12% 0%, rgba(255, 122, 0, 0.10), transparent 70%),
+          radial-gradient(600px 480px at 100% 100%, rgba(230, 180, 60, 0.08), transparent 70%)
         `,
       }} />
 
@@ -268,23 +268,24 @@ export default function AuthPage() {
             fontSize: 50, lineHeight: 1.15, margin: '0 0 16px',
             color: 'var(--text)',
           }}>
-            Algorithmic Trading
+            Trade options
             <br />
             <span style={{
               background: 'var(--gradient-primary)',
               WebkitBackgroundClip: 'text',
               WebkitTextFillColor: 'transparent',
-            }}>Made Simple</span>
+            }}>by rules, not emotions</span>
           </h1>
           <p className="auth-hero-copy" style={{
             color: 'var(--text-sub)', fontSize: 18, lineHeight: 1.6,
             margin: '0 0 32px', maxWidth: 440,
           }}>
-            Build, backtest, and deploy trading strategies across 25+ brokers.
-            AI-powered analytics. Real-time execution. No coding required.
+            Ready strategies for Nifty and Sensex options, each with its entry,
+            stop loss and target written down. Test them on past data, then run them
+            in paper mode on live prices before a single real rupee is at stake.
           </p>
           <div className="auth-hero-features" style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
-            {['Visual Strategy Builder', '25+ Brokers', 'AI Assistant', 'Backtesting'].map((feature) => (
+            {['14 ready strategies', 'Backtests in seconds', 'Paper trading on live prices', '11 Indian brokers'].map((feature) => (
               <div key={feature} style={{
                 display: 'flex', alignItems: 'center', gap: 6,
                 padding: '4px 12px', borderRadius: 999,
@@ -292,7 +293,7 @@ export default function AuthPage() {
                 background: 'var(--panel)',
                 fontSize: 14, color: 'var(--text-sub)',
               }}>
-                <span style={{ color: 'var(--violet)', fontSize: 17 }}>✦</span>
+                <span style={{ color: 'var(--gold)', fontSize: 15 }}>◆</span>
                 {feature}
               </div>
             ))}
@@ -307,11 +308,10 @@ export default function AuthPage() {
       }}>
         <div className="auth-card" style={{
           width: '100%',
-          background: 'linear-gradient(165deg, rgba(255,255,255,.06), rgba(255,255,255,.02))',
-          backdropFilter: 'blur(24px)',
-          WebkitBackdropFilter: 'blur(24px)',
-          border: '1px solid var(--border)',
-          borderRadius: 16,
+          background: '#0a0a0a',
+          border: '1px solid var(--border-2)',
+          boxShadow: '0 24px 80px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(246, 210, 122, 0.08)',
+          borderRadius: 18,
           padding: 40,
         }}>
           {/* Auth method tabs */}
@@ -325,8 +325,8 @@ export default function AuthPage() {
                 onClick={() => { setAuthMode(tab); setError(''); setSuccess(''); setOtpStep('email'); setOtp(['', '', '', '', '', '']) }}
                 style={{
                   flex: 1, padding: '8px 0', border: 'none', borderRadius: 6,
-                  background: authMode === tab ? 'var(--bg-secondary)' : 'transparent',
-                  color: authMode === tab ? 'var(--text)' : 'var(--text-sub)',
+                  background: authMode === tab ? 'var(--gold-dim)' : 'transparent',
+                  color: authMode === tab ? 'var(--gold-light)' : 'var(--text-sub)',
                   fontSize: 14, fontWeight: 600, cursor: 'pointer',
                   transition: 'all 0.15s',
                 }}
@@ -348,8 +348,8 @@ export default function AuthPage() {
                   {mode === 'login' ? 'Welcome back' : mode === 'signup' ? 'Create account' : 'Reset password'}
                 </h2>
                 <p style={{ color: 'var(--text-sub)', fontSize: 16, margin: 0 }}>
-                  {mode === 'login' ? 'Sign in to your trading terminal' :
-                   mode === 'signup' ? 'Start your algorithmic trading journey' :
+                  {mode === 'login' ? 'Sign in to your TradeMetrix terminal' :
+                   mode === 'signup' ? 'Set up your account in a minute' :
                    'Enter your email to receive a reset link'}
                 </p>
               </>

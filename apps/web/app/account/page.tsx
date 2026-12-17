@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useRef } from 'react'
 import { useAuth } from '@/lib/auth-context'
-import { useTheme } from '@/lib/use-theme'
 import { api } from '@/lib/api'
 import { Dialog } from '@/components/ui/dialog'
 
@@ -54,7 +53,6 @@ function copyToClipboard(text: string, onError?: () => void) {
 
 export default function AccountPage() {
   const { user, tier, signout } = useAuth()
-  const { theme, toggleTheme } = useTheme()
   const [brokers, setBrokers] = useState<BrokerCred[]>([])
   const [strategies, setStrategies] = useState<AssignedStrategy[]>([])
   const [recentOrders, setRecentOrders] = useState<Order[]>([])
@@ -183,7 +181,7 @@ export default function AccountPage() {
                   <span style={{
                     fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em',
                     padding: '2px 10px', borderRadius: 999,
-                    color: 'var(--cyan)', background: 'rgba(0,229,255,0.12)',
+                    color: 'var(--cyan)', background: 'rgba(230, 180, 60, 0.12)',
                   }}>
                     Admin
                   </span>

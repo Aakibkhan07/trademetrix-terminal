@@ -3,18 +3,18 @@
 
 :root {
   /* ---- Input & surface variants ---- */
-  --bg-input: #0d1117;
-  --surface-2: #11131a;
-  --border-default: #2a2d3a;
+  --bg-input: #0d0d0d;
+  --surface-2: #121212;
+  --border-default: #2b251d;
 
   /* ---- Text on accent backgrounds (dark text on green/amber/violet) ---- */
-  --text-on-accent: #052a14;
-  --text-on-violet: #fff;
-  --text-on-amber: #0a0a12;
+  --text-on-accent: #000000;
+  --text-on-violet: #000000;
+  --text-on-amber: #000000;
 
   /* ---- PCR / option-chain sentiment colors ---- */
-  --pcr-bearish: #ff6d00;
-  --pcr-bullish: #69f0ae;
+  --pcr-bearish: #ff5a5a;
+  --pcr-bullish: #3ddc84;
 
   /* ---- Spinner ---- */
   --spinner-border: rgba(255, 255, 255, 0.3);
@@ -35,8 +35,8 @@
   --chart-text-sub: var(--text-sub);
 
   /* ---- Admin page text on dark panels ---- */
-  --admin-text: #f0f0f5;
-  --admin-text-muted: #aaaac0;
+  --admin-text: #f7f3ea;
+  --admin-text-muted: #a89f90;
   --admin-green: var(--green);
   --admin-red: var(--red);
 

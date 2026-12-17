@@ -46,8 +46,8 @@ export default function FundsPage() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
-          <h1 style={{ fontFamily: 'var(--font-sans)', fontWeight: 700, fontSize: 22, margin: 0, color: 'var(--text)' }}>Funds</h1>
-          <p style={{ color: 'var(--text-sub)', fontSize: 14, margin: '2px 0 0' }}>
+          <h1 className="t-page-title" style={{ margin: 0 }}>Funds</h1>
+          <p className="t-page-subtitle" style={{ marginTop: 4 }}>
             Available capital and margin {broker ? `· ${broker}` : ''}
           </p>
         </div>

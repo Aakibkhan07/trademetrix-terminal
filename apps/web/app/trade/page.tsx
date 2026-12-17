@@ -286,8 +286,8 @@ export default function TradePage() {
     <div>
       <div className="t-page-header">
         <div>
-          <h1 className="t-page-title">Trade Desk</h1>
-          <p className="t-page-subtitle">Index options execution — NIFTY · BANKNIFTY · FINNIFTY · MIDCPNIFTY · SENSEX</p>
+          <h1 className="t-page-title">Trade</h1>
+          <p className="t-page-subtitle" style={{ marginTop: 4 }}>Buy and sell index options: NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY and SENSEX. Orders fill in paper mode.</p>
         </div>
       </div>
 

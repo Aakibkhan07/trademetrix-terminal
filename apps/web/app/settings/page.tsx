@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useRef } from 'react'
 import { useAuth } from '@/lib/auth-context'
-import { useTheme } from '@/lib/use-theme'
 import { api } from '@/lib/api'
 import { Dialog } from '@/components/ui/dialog'
 
@@ -43,7 +42,6 @@ const TIER_LIMITS: Record<string, string> = {
 
 export default function SettingsPage() {
   const { user, tier } = useAuth()
-  const { theme, toggleTheme } = useTheme()
   const [creds, setCreds] = useState<BrokerCred[]>([])
   const [strategies, setStrategies] = useState<AssignedStrategy[]>([])
   // Strategies running right now, paper or live. The assigned list above is what the plan
@@ -296,24 +294,6 @@ export default function SettingsPage() {
           </div>
         </div>
       )}
-
-      {/* Preferences */}
-      <div className="t-panel" style={{ padding: 0 }}>
-        <div className="t-panel-header">
-          <h3 className="t-panel-title">Preferences</h3>
-        </div>
-        <div className="t-panel-body">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
-              <span style={{ fontSize: 14, fontWeight: 600 }}>Theme</span>
-              <p className="t-faint" style={{ margin: '2px 0 0', fontSize: 13 }}>Current: {theme === 'dark' ? 'Dark' : 'Light'} mode</p>
-            </div>
-            <button className="t-btn t-btn-sm" onClick={toggleTheme}>
-              Switch to {theme === 'dark' ? 'Light' : 'Dark'}
-            </button>
-          </div>
-        </div>
-      </div>
 
       {/* Account Security */}
       <div className="t-panel" style={{ padding: 0 }}>

@@ -1,33 +1,22 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useEffect, useCallback } from 'react'
 
-const STORAGE_KEY = 'tm_theme'
-
+/**
+ * The app is black only since the black, orange and gold redesign. The hook keeps its
+ * shape so older callers still compile; the theme is always dark and toggling does
+ * nothing. A saved light choice from before is cleared.
+ */
 export function useTheme() {
-  const [theme, setThemeState] = useState<'dark' | 'light'>('dark')
+  const theme = 'dark' as 'dark' | 'light'
 
   useEffect(() => {
-    const saved = localStorage.getItem(STORAGE_KEY) as 'dark' | 'light' | null
-    if (saved) setThemeState(saved)
+    localStorage.removeItem('tm_theme')
+    document.documentElement.setAttribute('data-theme', 'dark')
   }, [])
 
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme)
-  }, [theme])
-
-  const setTheme = useCallback((t: 'dark' | 'light') => {
-    setThemeState(t)
-    localStorage.setItem(STORAGE_KEY, t)
-  }, [])
-
-  const toggleTheme = useCallback(() => {
-    setThemeState(prev => {
-      const next = prev === 'dark' ? 'light' : 'dark'
-      localStorage.setItem(STORAGE_KEY, next)
-      return next
-    })
-  }, [])
+  const setTheme = useCallback((_t: 'dark' | 'light') => {}, [])
+  const toggleTheme = useCallback(() => {}, [])
 
   return { theme, setTheme, toggleTheme }
 }

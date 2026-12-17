@@ -6,18 +6,18 @@ import { ColorType, type DeepPartial, type TimeChartOptions } from 'lightweight-
 /** Resolve a CSS variable to its computed value (chart.tsx helper, verbatim). */
 // ---- Token colour fallbacks (dev/SSR only — resolved at runtime via CSS var) ----
 const tokenFallback: Record<string, string> = {
-  '--cyan': '#f59e0b',
-  '--amber': '#f59e0b',
-  '--violet': '#8b5cf6',
+  '--cyan': '#ff8c1a',
+  '--amber': '#ff8c1a',
+  '--violet': '#e6b43c',
   '--green': '#22c55e',
   '--red': '#ef4444',
   '--orange': '#f97316',
-  '--text-sub': '#8888a0',
+  '--text-sub': '#a89f90',
 }
 
 /** Resolve a CSS variable to its computed value (chart.tsx helper, verbatim). */
 export const colorVar = (name: string, fallback?: string): string => {
-  const f = fallback || tokenFallback[name] || '#8888a0'
+  const f = fallback || tokenFallback[name] || '#a89f90'
   return typeof window !== 'undefined'
     ? (getComputedStyle(document.documentElement).getPropertyValue(name).trim() || f)
     : f

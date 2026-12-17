@@ -295,7 +295,7 @@ function StepConnectBroker({ onDone }: { onDone: () => void }) {
       )}
 
       {selectedBroker === 'fyers' && credentials.some(c => c.broker === 'fyers' && !c.is_active) && (
-        <div className="t-panel" style={{ padding: 8, marginBottom: 16, background: 'var(--violet-dim)', border: '1px solid rgba(139,92,246,0.2)', fontSize: 13 }}>
+        <div className="t-panel" style={{ padding: 8, marginBottom: 16, background: 'var(--violet-dim)', border: '1px solid rgba(230, 180, 60, 0.2)', fontSize: 13 }}>
           <p style={{ margin: 0, color: 'var(--text-sub)' }}>
             Complete Fyers authorization in the new tab, then the broker will connect automatically.
           </p>
@@ -312,7 +312,7 @@ function StepConnectBroker({ onDone }: { onDone: () => void }) {
                 onClick={() => setSelectedBroker(b)}
                 style={{
                   padding: '10px', borderRadius: 8, cursor: 'pointer',
-                  border: selectedBroker === b ? '1px solid #8b5cf6' : '1px solid color-mix(in srgb, var(--violet) 12%, transparent)',
+                  border: selectedBroker === b ? '1px solid #e6b43c' : '1px solid color-mix(in srgb, var(--violet) 12%, transparent)',
                   background: selectedBroker === b ? 'color-mix(in srgb, var(--violet) 8%, transparent)' : 'transparent',
                   textAlign: 'center', transition: 'all var(--transition-fast)',
                 }}
@@ -513,7 +513,7 @@ function ProgressBar({ current }: { current: number }) {
                 width: 28, height: 28, borderRadius: '50%', display: 'flex',
                 alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700,
                 background: done ? 'linear-gradient(135deg, var(--violet), var(--cyan))' : active ? 'color-mix(in srgb, var(--violet) 20%, transparent)' : 'color-mix(in srgb, var(--text-inverse) 4%, transparent)',
-                border: active ? '1px solid #8b5cf6' : done ? 'none' : '1px solid color-mix(in srgb, var(--text-inverse) 8%, transparent)',
+                border: active ? '1px solid #e6b43c' : done ? 'none' : '1px solid color-mix(in srgb, var(--text-inverse) 8%, transparent)',
                 color: done || active ? 'var(--text)' : 'var(--text-faint)',
                 transition: 'all 200ms ease',
               }}>

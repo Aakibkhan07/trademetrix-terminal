@@ -1,52 +1,57 @@
-/* ===== TRADEMETRIX DESIGN TOKENS — Refined Dark Terminal ===== */
-/* Direction: deep dark base, single cyan accent, flat subtle panels,
-   sharp-but-not-aggressive radii, dense data typography, minimal glass. */
+/* ===== TRADEMETRIX DESIGN TOKENS — Black, Orange & Gold ===== */
+/* Direction: a solid black base, orange as the one action colour and gold as the
+   second accent, solid panels with warm hairline borders, calm type. Green and red
+   stay only for profit and loss. The old token names (--cyan, --violet) are kept so
+   every page picks the new colours up: --cyan is orange, --violet is gold. */
 
 :root {
-  /* ---- Background layers ---- */
-  --bg: #050508;
-  --bg-2: #0a0a10;
-  --bg-3: #0e0e16;
-  --bg-hover: rgba(255, 255, 255, 0.035);
-  --bg-active: rgba(245, 158, 11, 0.08);
+  /* ---- Background layers: solid black ---- */
+  --bg: #000000;
+  --bg-2: #070707;
+  --bg-3: #101010;
+  --bg-hover: rgba(255, 140, 26, 0.06);
+  --bg-active: rgba(255, 140, 26, 0.12);
 
-  /* ---- Panels & surfaces ---- */
-  --panel: rgba(255, 255, 255, 0.025);
-  --panel-2: rgba(255, 255, 255, 0.04);
-  --panel-raised: rgba(255, 255, 255, 0.045);
+  /* ---- Panels & surfaces: solid, no glass ---- */
+  --panel: #0a0a0a;
+  --panel-2: #121212;
+  --panel-raised: #161616;
 
-  /* ---- Borders ---- */
-  --border: rgba(255, 255, 255, 0.07);
-  --border-2: rgba(255, 255, 255, 0.10);
-  --border-hi: rgba(245, 158, 11, 0.20);
-  --border-accent: rgba(245, 158, 11, 0.35);
+  /* ---- Borders: warm hairlines ---- */
+  --border: #1f1b16;
+  --border-2: #2b251d;
+  --border-hi: rgba(255, 140, 26, 0.45);
+  --border-accent: rgba(230, 180, 60, 0.55);
 
-  /* ---- Palette — amber primary accent, muted violet secondary ---- */
-  --cyan: #f59e0b;
-  --cyan-dim: rgba(245, 158, 11, 0.12);
-  --violet: #8b5cf6;
-  --violet-dim: rgba(139, 92, 246, 0.12);
-  --green: #34d399;
-  --green-dim: rgba(52, 211, 153, 0.12);
-  --red: #f87171;
-  --red-dim: rgba(248, 113, 113, 0.12);
-  --amber: #fbbf24;
-  --amber-dim: rgba(251, 191, 36, 0.12);
-  --blue: #3b82f6;
-  --orange: #f97316;
+  /* ---- Palette: orange primary, gold secondary ---- */
+  --cyan: #ff8c1a;
+  --cyan-dim: rgba(255, 140, 26, 0.14);
+  --violet: #e6b43c;
+  --violet-dim: rgba(230, 180, 60, 0.14);
+  --gold: #e6b43c;
+  --gold-light: #f6d27a;
+  --gold-dim: rgba(230, 180, 60, 0.14);
+  --green: #3ddc84;
+  --green-dim: rgba(61, 220, 132, 0.12);
+  --red: #ff5a5a;
+  --red-dim: rgba(255, 90, 90, 0.12);
+  --amber: #f6d27a;
+  --amber-dim: rgba(246, 210, 122, 0.14);
+  --blue: #e6b43c;
+  --orange: #ff8c1a;
 
-  /* ---- Text ---- */
-  --text: #eceaf4;
-  --text-2: #c5c2d6;
-  --text-sub: #8e8aa6;
-  --text-faint: #6b6890;
-  --text-inverse: #050508;
-  --text-green: #34d399;
-  --text-red: #f87171;
-  --text-amber: #fbbf24;
+  /* ---- Text: warm white on black ---- */
+  --text: #f7f3ea;
+  --text-2: #ddd4c4;
+  --text-sub: #a89f90;
+  --text-faint: #746c60;
+  --text-inverse: #000000;
+  --text-green: #3ddc84;
+  --text-red: #ff6b6b;
+  --text-amber: #f6d27a;
 
-  /* ---- Gradient (sparing use — accents, logos, highlights only) ---- */
-  --gradient-accent: linear-gradient(135deg, #8b5cf6, #f59e0b);
+  /* ---- Gradient: orange into gold, for the logo, primary buttons and highlights ---- */
+  --gradient-accent: linear-gradient(135deg, #ff7a00 0%, #ff9f1c 45%, #f6c445 100%);
   --gradient-primary: var(--gradient-accent);
 
   /* ---- Spacing (4px base grid) ---- */
@@ -66,10 +71,10 @@
 
   /* ---- Radii — sharper, consistent ---- */
   --radius-xs: 3px;
-  --radius-sm: 5px;
-  --radius-md: 8px;
-  --radius-lg: 10px;
-  --radius-xl: 12px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
   --radius-pill: 999px;
 
   /* ---- Typography ---- */
@@ -95,10 +100,10 @@
   --leading-relaxed: 1.6;
 
   /* ---- Shadows — flatter, subtler ---- */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.35);
-  --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.45);
-  --shadow-glow: 0 0 20px rgba(245, 158, 11, 0.12);
+  --shadow-sm: none;
+  --shadow-md: 0 2px 10px rgba(0, 0, 0, 0.6);
+  --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.8);
+  --shadow-glow: 0 0 0 1px rgba(255, 140, 26, 0.35), 0 6px 24px rgba(255, 122, 0, 0.22);
 
   /* ---- Transitions ---- */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -108,7 +113,7 @@
   --transition-slow: 300ms var(--ease-out);
 
   /* ---- Layout constants ---- */
-  --sidebar-width: 200px;
+  --sidebar-width: 220px;
   --sidebar-collapsed: 56px;
   --header-height: 48px;
   --statusbar-height: 24px;
@@ -131,34 +136,7 @@
   --radius-xl: var(--radius-xl);
 }
 
-/* ---- Light mode (minimal — trading apps are dark-first) ---- */
-[data-theme="light"] {
-  --bg: #f5f6f8;
-  --bg-2: #eef0f4;
-  --bg-3: #e4e6ec;
-  --bg-hover: rgba(0, 0, 0, 0.03);
-  --bg-active: rgba(245, 158, 11, 0.10);
-  --panel: rgba(0, 0, 0, 0.02);
-  --panel-2: rgba(0, 0, 0, 0.035);
-  --panel-raised: rgba(0, 0, 0, 0.04);
-  --border: rgba(0, 0, 0, 0.08);
-  --border-2: rgba(0, 0, 0, 0.12);
-  --border-hi: rgba(245, 158, 11, 0.25);
-  --border-accent: rgba(245, 158, 11, 0.40);
-  --text: #14141f;
-  --text-2: #3a3a4a;
-  --text-sub: #6b6b7a;
-  --text-faint: #8e8e9e;
-  --text-inverse: #f5f6f8;
-  --text-green: #0f7a5a;
-  --text-red: #c53030;
-  --text-amber: #7a4f00;
-  --gradient-accent: linear-gradient(135deg, #7c5cfc, #f59e0b);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
-  --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.06);
-  --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.08);
-  --shadow-glow: 0 0 20px rgba(245, 158, 11, 0.15);
-}
+/* Light mode was removed in the black and gold redesign: the product is dark only. */
 
 /* ---- Base reset ---- */
 /*
@@ -198,36 +176,13 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* ---- Subtle dot-grid background (replaces heavy radial blooms) ---- */
-body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: -1;
-  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-  background-size: 28px 28px;
-  opacity: 0.6;
-}
-
-/* ---- Soft vignette (replaces both old ::before gradient + ::after mask) ---- */
-body::after {
-  content: '';
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: -1;
-  background: radial-gradient(ellipse at 50% 0%, transparent 40%, rgba(5, 5, 8, 0.5) 100%);
-  opacity: 0.35;
-}
-
 h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-display);
   font-weight: 600;
   line-height: var(--leading-tight);
   margin: 0;
   color: var(--text);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
 
 h1 { font-size: var(--text-3xl); font-weight: 700; }
@@ -248,7 +203,7 @@ a:hover { color: var(--text-2); }
 
 /* ---- Selection ---- */
 ::selection {
-  background: rgba(245, 158, 11, 0.25);
+  background: rgba(255, 140, 26, 0.35);
   color: var(--text);
 }
 
@@ -256,10 +211,10 @@ a:hover { color: var(--text-2); }
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.08);
+  background: #2b251d;
   border-radius: 3px;
 }
-::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.14); }
+::-webkit-scrollbar-thumb:hover { background: rgba(255, 140, 26, 0.5); }
 
 /* ---- Focus visibility ---- */
 :focus-visible {
