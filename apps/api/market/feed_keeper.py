@@ -32,6 +32,49 @@ FEED_BROKERS = ("fyers", "dhan")
 
 CHECK_INTERVAL_SEC = int(os.getenv("FEED_KEEPER_INTERVAL_SEC", "60"))
 
+#: Render's free plan puts a service to sleep after ~15 minutes with no request from
+#: outside, which stops the feed and every strategy until someone opens the site.
+#: During market hours the keeper calls the service's own public address every few
+#: minutes; that call comes back in through Render's router, so it counts as traffic.
+#: Render sets ``RENDER_EXTERNAL_URL`` itself. ``KEEP_AWAKE_URLS`` (comma separated)
+#: adds more addresses, for example the web front end.
+KEEP_AWAKE_EVERY_SEC = int(os.getenv("KEEP_AWAKE_EVERY_SEC", "300"))
+
+
+def keep_awake_urls() -> list[str]:
+    if os.getenv("KEEP_AWAKE_ENABLED", "true").strip().lower() in {"0", "false", "no", "off"}:
+        return []
+    urls: list[str] = []
+    own = os.getenv("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+    if own:
+        urls.append(f"{own}/health/live")
+    for extra in os.getenv("KEEP_AWAKE_URLS", "").split(","):
+        extra = extra.strip()
+        if extra.startswith("https://") and extra not in urls:
+            urls.append(extra)
+    return urls
+
+
+async def ping_keep_awake(urls: list[str] | None = None) -> int:
+    """Call each keep-awake address once. Returns how many answered below 500."""
+    urls = keep_awake_urls() if urls is None else urls
+    if not urls:
+        return 0
+    import httpx
+
+    ok = 0
+    async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+        for url in urls:
+            try:
+                r = await client.get(url, headers={"User-Agent": "trademetrix-keep-awake"})
+                if r.status_code < 500:
+                    ok += 1
+                else:
+                    logger.warning("Keep-awake ping %s answered %s", url, r.status_code)
+            except Exception as e:  # noqa: BLE001 - a failed ping must not stop the keeper
+                logger.warning("Keep-awake ping %s failed: %s", url, e)
+    return ok
+
 
 def in_feed_window(now: datetime | None = None) -> bool:
     ist = (now or datetime.now(UTC)).astimezone(IST)
@@ -191,10 +234,15 @@ async def ensure_feed_running(reason: str = "keeper") -> str | None:
 async def run_forever() -> None:
     logger.info("Market feed keeper running (every %ds, %s-%s IST on weekdays)",
                 CHECK_INTERVAL_SEC, FEED_WINDOW_START, FEED_WINDOW_END)
+    last_ping = 0.0
+    loop = asyncio.get_running_loop()
     while True:
         try:
             if in_feed_window():
                 await ensure_feed_running()
+                if loop.time() - last_ping >= KEEP_AWAKE_EVERY_SEC:
+                    last_ping = loop.time()
+                    await ping_keep_awake()
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001 - keep the loop alive
