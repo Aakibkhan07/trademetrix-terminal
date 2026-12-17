@@ -41,5 +41,5 @@ export function useLiveData<T>(
     return () => clearInterval(id)
   }, [enabled, halted, intervalMs, run])
 
-  return { data, loading, error }
+  return { data, loading, error, refresh: run }
 }
