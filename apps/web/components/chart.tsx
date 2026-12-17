@@ -123,7 +123,7 @@ export default function Chart({ symbol, height = 400, interval: controlledInterv
           {INTERVALS.map(i => (
             <button
               key={i}
-              className={`chart-btn ${interval === i ? 'active' : ''}`}
+              className={`t-chart-btn chart-btn ${interval === i ? 'active' : ''}`}
               onClick={() => chooseInterval(i)}
             >
               {i}

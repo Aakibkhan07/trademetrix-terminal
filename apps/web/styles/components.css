@@ -1519,3 +1519,22 @@ a:hover { color: var(--cyan); }
 
 /* Focus ring */
 :focus-visible { outline-color: var(--gold); }
+
+/* Segmented filters: padding so each option reads on its own. */
+.t-seg-btn { padding: 5px 10px; flex: 0 0 auto; }
+.t-seg { background: #0b0b0b; }
+
+/* Form controls written without a class get the same dark look as .t-input.
+   :where() keeps the specificity at zero, so any class still wins. */
+:where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]), select, textarea) {
+  background: #0d0d0d;
+  color: var(--text);
+  border: 1px solid var(--border-2);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  font-family: var(--font-sans);
+  outline: none;
+}
+:where(input, select, textarea):focus { border-color: var(--cyan); }
+:where(input, textarea)::placeholder { color: var(--text-faint); }
+:where(input[type="checkbox"], input[type="radio"]) { accent-color: var(--cyan); }
