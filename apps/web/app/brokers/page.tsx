@@ -1,9 +1,10 @@
 'use client'
 
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { Dialog } from '@/components/ui/dialog'
-import { api, credRole, friendlyApiError, type BrokerMeta, type BrokerCred, type BrokerFieldMeta, type CredentialRole } from "@/lib/api";
+import { api, credRole, friendlyApiError, type BrokerMeta, type BrokerCred, type CredentialRole } from "@/lib/api";
 import { BrokerLogo } from '@/components/broker-logos'
+import { ConnectWizard, startBrokerLogin } from '@/components/brokers/ConnectWizard'
+import { DAILY_LOGIN_BROKERS, POPULAR_BROKERS } from '@/components/brokers/setupGuides'
 
 /**
  * Whether the backend has an execution adapter registered for this broker.
@@ -48,39 +49,33 @@ function isAuthVerified(meta: BrokerMeta | undefined): boolean {
  *  which brokers are available still comes from the server's metadata. */
 const GLOBAL_BROKERS: readonly string[] = ['alpaca', 'binance', 'bybit', 'delta', 'interactive_brokers', 'mt5', 'oanda', 'okx']
 
-/** Brokers whose login token lasts one trading day and needs a morning re-auth. */
-const DAILY_LOGIN_BROKERS: readonly string[] = ['fyers', 'zerodha', 'upstox', 'angelone']
+
+type LoginState = 'live' | 'expired' | 'never'
+
+/** Where a connected login stands today. `never` means keys saved but no login yet. */
+function loginState(c: BrokerCred): LoginState {
+  const status = String(c.token_status || '').toLowerCase()
+  if (!c.token_expires_at) return status === 'valid' ? 'live' : 'never'
+  if (new Date(c.token_expires_at).getTime() <= Date.now()) return 'expired'
+  if (['expired', 'invalid', 'revoked'].includes(status)) return 'expired'
+  return 'live'
+}
+
+function istTime(iso: string): string {
+  return new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+}
 
 export default function BrokersPage() {
   const [credentials, setCredentials] = useState<BrokerCred[]>([])
   const [metadataMap, setMetadataMap] = useState<Record<string, BrokerMeta>>({})
   const [loading, setLoading] = useState(true)
-  const [showForm, setShowForm] = useState(false)
-  const [formBroker, setFormBroker] = useState('')
-  const [saving, setSaving] = useState(false)
+  const [wizardBroker, setWizardBroker] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
-
-  const form = useRef<{
-    broker: string
-    role: CredentialRole
-    api_key: string
-    secret_key: string
-    client_id: string
-    client_code: string
-    totp_secret: string
-  }>({
-    broker: '',
-    // Execution by default. That is what every pre-split connect meant, and it is the
-    // right default for someone adding their first broker: they want it to trade.
-    role: 'execution',
-    api_key: '',
-    secret_key: '',
-    client_id: '',
-    client_code: '',
-    totp_secret: '',
-  }).current
+  const [showAll, setShowAll] = useState(false)
 
   const msgTimer = useRef<ReturnType<typeof setTimeout>>()
 
@@ -125,14 +120,14 @@ export default function BrokersPage() {
     if (authCode) {
       api.brokers.fyersExchangeCode(authCode).then(() => {
         if (cancelled) return
-        showMsg('Fyers authenticated successfully!')
+        showMsg('Fyers login done. Live prices are on.')
         load()
       }).catch(() => {
         if (cancelled) return
-        showMsg('Failed to exchange Fyers auth code.', 'error')
+        showMsg('Fyers login did not finish. Please try Log in again.', 'error')
       })
     } else if (authSuccess) {
-      showMsg('Broker authenticated successfully!')
+      showMsg('Broker login done. Live prices are on.')
       load()
     } else if (authError) {
       showMsg(decodeURIComponent(authError), 'error')
@@ -149,161 +144,78 @@ export default function BrokersPage() {
     return () => { cancelled = true }
   }, [load])
 
-  const openForm = (broker: string) => {
-    form.broker = broker
-    form.api_key = ''
-    form.secret_key = ''
-    form.client_id = ''
-    form.client_code = ''
-    form.totp_secret = ''
-    setFormBroker(broker)
-    setShowForm(true)
-  }
-
-  const closeForm = () => {
-    setShowForm(false)
-    setFormBroker('')
-    form.role = 'execution'
-  }
-
-  const handleSave = async () => {
-    if (saving) return
-    // The form writes the primary identifier into whichever of `api_key`, `client_id` or
-    // `client_code` the broker's metadata declares — see the field renderer below, which binds on
-    // `field.key`. Validating `api_key` alone therefore rejected every broker that does not declare
-    // one: measured against `brokers/registry.py`, that is 19 of 27, and it included all four OAuth
-    // brokers (fyers, zerodha, dhan, upstox) plus every `client_code` broker. The dialog opened,
-    // the fields filled, and pressing Connect silently returned "API key + secret are required"
-    // without ever issuing a request. Only angelone, binance, bybit, okx, delta and alpaca worked.
-    //
-    // The backend already accepts any of the three (`req.api_key or req.client_id or
-    // req.client_code or ""` in routes/v1_brokers.py), so this check was the only thing in the way.
-    const primary = (form.api_key || form.client_id || form.client_code).trim()
-    const declaresSecret = (metadataMap[form.broker]?.fields ?? [])
-      .some((f: BrokerFieldMeta) => f.key === 'secret_key')
-    if (!form.broker || !primary || (declaresSecret && !form.secret_key.trim())) {
-      showMsg(
-        declaresSecret ? 'API key + secret are required' : 'API key is required',
-        'error',
-      )
-      return
-    }
-    setSaving(true)
+  const logIn = async (broker: string) => {
+    setBusy(broker)
     try {
-      const additional_params: Record<string, string> = {}
-      if (form.totp_secret) additional_params.totp_secret = form.totp_secret
-
-      const payload: Parameters<typeof api.brokers.saveCredentials>[0] = {
-        broker: form.broker,
-        // Which of the two jobs this credential does. Without it a market-data connect
-        // would land on the execution row and quietly replace it.
-        role: form.role,
-        // `undefined` rather than "": the backend picks the first non-empty of
-        // api_key / client_id / client_code, and an empty string is falsy there, so this works
-        // either way — but an explicit undefined states the intent and keeps the three cases
-        // distinguishable.
-        api_key: form.api_key.trim() || undefined,
-        secret_key: form.secret_key,
-        client_id: form.client_id || undefined,
-        client_code: form.client_code || undefined,
-        additional_params: Object.keys(additional_params).length ? additional_params : undefined,
+      const r = await startBrokerLogin(broker, metadataMap[broker])
+      if (r === 'none') {
+        showMsg(`${displayName(broker)} logs in by itself with the saved details. Disconnect and connect again if it stops.`)
+        setBusy(null)
       }
-      await api.brokers.saveCredentials(payload)
-
-      const meta = metadataMap[form.broker]
-      if (meta?.oauth_available) {
-        const { auth_url } = await api.brokers.authUrl(form.broker) as { auth_url: string }
-        if (auth_url) {
-          showMsg(`${displayName(form.broker)} saved! OAuth link opened.`)
-          window.open(auth_url, '_blank')
-        } else {
-          showMsg(`${displayName(form.broker)} connected!`)
-        }
-      } else {
-        showMsg(`${displayName(form.broker)} credentials saved!`)
-      }
-      load()
-      closeForm()
-    } catch (e: any) {
+    } catch (e) {
       showMsg(friendlyApiError(e), 'error')
-    } finally {
-      setSaving(false)
+      setBusy(null)
     }
   }
 
-  const handleReAuth = async (broker: string) => {
-    try {
-      const { auth_url } = await api.brokers.reAuth(broker) as { auth_url?: string }
-      if (auth_url) {
-        window.open(auth_url, '_blank')
-        showMsg(`${displayName(broker)} re-auth link opened.`)
-      } else {
-        showMsg(`Re-auth initiated for ${displayName(broker)}`, 'success')
-      }
-    } catch (e: any) {
-      showMsg(e?.message || 'Re-auth failed', 'error')
-    }
-  }
-
-  // Role-aware, because the page now lists one row per credential and a tenant can hold
-  // the same broker for both jobs. Without the role this deleted the *execution* row
-  // whatever card was clicked, so the market-data card survived the delete and reappeared
-  // on the next load — which reads to the user as a failed disconnect.
+  // Role-aware, because a tenant can hold the same broker for both jobs. Without the
+  // role this deleted the execution row whatever card was clicked.
   const handleDelete = async (broker: string, role: CredentialRole = 'execution') => {
+    setConfirmDelete(null)
     try {
       await api.brokers.deleteCredentials(broker, role)
-      showMsg(`${displayName(broker)} ${role === 'market_data' ? 'market data' : ''} disconnected`.replace(/  /g, ' '))
+      showMsg(`${displayName(broker)} disconnected`)
       load()
     } catch {
       showMsg('Failed to disconnect', 'error')
     }
   }
 
-  const connectedBrokers = credentials.filter(c => c.is_active)
-  const availableBrokers = Object.keys(metadataMap).filter(
-    b => !connectedBrokers.some(c => c.broker === b) && hasExecutionAdapter(metadataMap[b])
-      && isAuthVerified(metadataMap[b])
+  const connected = credentials.filter(c => c.is_active)
+  const connectable = Object.keys(metadataMap).filter(
+    b => hasExecutionAdapter(metadataMap[b]) && isAuthVerified(metadataMap[b]),
   )
-
-  const stats = {
-    connected: connectedBrokers.length,
-    available: availableBrokers.length,
-    activeTokens: credentials.filter(c => c.token_expires_at && new Date(c.token_expires_at).getTime() > Date.now()).length,
-  }
-
-  // A connected login whose daily token has run out: prices fall back and the user
-  // needs one tap to fix it, so it leads the page instead of hiding in a card badge.
-  const expiredLogins = connectedBrokers.filter(
-    c => !c.token_expires_at || new Date(c.token_expires_at).getTime() <= Date.now(),
-  )
+  const available = connectable.filter(b => !connected.some(c => c.broker === b))
+  const popular = POPULAR_BROKERS.filter(b => available.includes(b))
 
   const q = search.trim().toLowerCase()
-  const matching = availableBrokers.filter(b => !q || displayName(b).toLowerCase().includes(q) || b.includes(q))
+  const matching = available.filter(b => !q || displayName(b).toLowerCase().includes(q) || b.includes(q))
   const indianBrokers = matching.filter(b => !GLOBAL_BROKERS.includes(b))
   const globalBrokers = matching.filter(b => GLOBAL_BROKERS.includes(b))
 
-  const tokenBadge = (c: BrokerCred) => {
-    if (!c.token_expires_at) return null
-    const expiry = new Date(c.token_expires_at)
-    const hoursLeft = (expiry.getTime() - Date.now()) / 3600000
-    let cls = 't-badge-green'
-    let label = `Valid until ${expiry.toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}`
-    if (hoursLeft <= 0) {
-      cls = 't-badge-red'
-      label = 'Expired — re-auth required'
-    } else if (hoursLeft <= 24) {
-      cls = 't-badge-amber'
-      label = `Expires in ${hoursLeft < 1 ? Math.round(hoursLeft * 60) + 'm' : Math.round(hoursLeft) + 'h'}`
-    }
+  const needsLogin = connected.filter(c => loginState(c) !== 'live')
+
+  const brokerTile = (broker: string, big = false) => {
+    const meta = metadataMap[broker]
+    const isLogin = Boolean(meta?.oauth_available || meta?.connect_flow === 'kite_request_token')
     return (
-      <span className={`t-badge ${cls}`} style={{ fontSize: 11, padding: '2px 8px', marginTop: 2 }}>
-        {label}
-      </span>
+      <button
+        key={broker}
+        type="button"
+        className="t-panel"
+        onClick={() => setWizardBroker(broker)}
+        style={{
+          padding: big ? 16 : 12, textAlign: 'left', cursor: 'pointer', display: 'flex', gap: 12,
+          alignItems: 'center', color: 'inherit', font: 'inherit', width: '100%',
+        }}
+      >
+        <BrokerLogo broker={broker} size={big ? 40 : 32} />
+        <span style={{ minWidth: 0, flex: 1 }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: big ? 16 : 14, fontWeight: 600 }}>{displayName(broker)}</span>
+            {broker === 'fyers' && big && <span className="t-badge t-badge-green" style={{ fontSize: 10, padding: '1px 6px' }}>Recommended</span>}
+          </span>
+          <span className="t-faint" style={{ display: 'block', fontSize: 12, marginTop: 2 }}>
+            {isLogin ? 'Create an API app, then log in' : 'Enter your API details'}
+          </span>
+        </span>
+        <span aria-hidden style={{ color: 'var(--text-faint)', fontSize: 18 }}>›</span>
+      </button>
     )
   }
 
   return (
-    <div>
+    <div style={{ maxWidth: 880 }}>
       {loadError && (
         <div className="t-panel" style={{ marginBottom: 12, padding: '10px 14px', borderColor: 'var(--red)' }}>
           <span className="t-error">{loadError}</span>{' '}
@@ -311,30 +223,24 @@ export default function BrokersPage() {
         </div>
       )}
 
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 16, flexWrap: 'wrap' }}>
-        <div>
-          <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 26, fontWeight: 700, margin: 0, color: 'var(--text)', letterSpacing: '-0.02em' }}>
-            Brokers
-          </h1>
-          <p className="t-faint" style={{ margin: '4px 0 0', fontSize: 14 }}>
-            Connect a broker for live market prices. All orders run in paper mode for now.
-          </p>
-          {!loading && (
-            <p className="t-faint" style={{ margin: '2px 0 0', fontSize: 13 }}>
-              <span style={{ color: 'var(--text)', fontWeight: 600 }}>{stats.connected} connected</span>
-              {' · '}{stats.available} available
-            </p>
-          )}
-        </div>
-        <button
-          className="t-btn t-btn-primary"
-          onClick={() => availableBrokers.length > 0 ? openForm(availableBrokers[0]) : null}
-          disabled={availableBrokers.length === 0}
-          style={{ height: 34, padding: '0 16px', fontSize: 14 }}
-        >
-          + Connect Broker
-        </button>
+      <div style={{ marginBottom: 16 }}>
+        <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 26, fontWeight: 700, margin: 0, color: 'var(--text)', letterSpacing: '-0.02em' }}>
+          Brokers
+        </h1>
+        <p className="t-faint" style={{ margin: '4px 0 0', fontSize: 14 }}>
+          Connect your broker once, then log in each morning with one tap. All orders run in paper mode for now.
+        </p>
       </div>
+
+      {msg && (
+        <div role="status" style={{
+          background: msg.type === 'error' ? 'color-mix(in srgb, var(--red) 10%, transparent)' : 'color-mix(in srgb, var(--green) 10%, transparent)',
+          border: `1px solid ${msg.type === 'error' ? 'color-mix(in srgb, var(--red) 20%, transparent)' : 'color-mix(in srgb, var(--green) 20%, transparent)'}`,
+          borderRadius: 8, padding: '10px 14px', marginBottom: 16,
+        }}>
+          <p style={{ color: msg.type === 'error' ? 'var(--red)' : 'var(--green)', fontSize: 15, margin: 0 }}>{msg.text}</p>
+        </div>
+      )}
 
       {loading && (
         <div className="t-panel" style={{ padding: 18, marginBottom: 20 }}>
@@ -342,173 +248,145 @@ export default function BrokersPage() {
         </div>
       )}
 
-      {!loading && expiredLogins.map(c => (
-        <div key={`exp-${c.id}`} className="t-panel" style={{ padding: '12px 16px', marginBottom: 12, borderColor: 'var(--red)', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <BrokerLogo broker={c.broker} size={28} />
-          <div style={{ flex: 1, minWidth: 180 }}>
-            <div style={{ fontWeight: 700, fontSize: 15 }}>{displayName(c.broker)} login has expired</div>
-            <div className="t-faint" style={{ fontSize: 13 }}>Live prices are paused until you log in again.</div>
-          </div>
-          <button className="t-btn t-btn-primary t-btn-sm" onClick={() => handleReAuth(c.broker)}>Re-auth now</button>
-        </div>
-      ))}
-
-      {/* Stats row */}
-      {!loading && <div className="t-grid-3" style={{ marginBottom: 20 }}>
-        <div className="t-panel" style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{ width: 36, height: 36, borderRadius: 8, background: 'var(--green-dim)', border: '1px solid var(--green-dim)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--green)" strokeWidth="1.7"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          </div>
-          <div>
-            <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--text-faint)' }}>Connected</div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, color: 'var(--text)' }}>{stats.connected}</div>
-          </div>
-          {stats.connected > 0 && <span className="t-dot t-dot-green t-dot-pulse" style={{ marginLeft: 'auto' }} />}
-        </div>
-        <div className="t-panel" style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{ width: 36, height: 36, borderRadius: 8, background: 'var(--violet-dim)', border: '1px solid var(--violet-dim)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--violet)" strokeWidth="1.7"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a4 4 0 0 1 8 0v2"/></svg>
-          </div>
-          <div>
-            <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--text-faint)' }}>Available</div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, color: 'var(--text)' }}>{stats.available}</div>
-          </div>
-        </div>
-        <div className="t-panel" style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{ width: 36, height: 36, borderRadius: 8, background: stats.activeTokens ? 'var(--cyan-dim)' : 'var(--red-dim)', border: `1px solid ${stats.activeTokens ? 'var(--cyan-dim)' : 'var(--red-dim)'}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={stats.activeTokens ? 'var(--cyan)' : 'var(--red)'} strokeWidth="1.7"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-          </div>
-          <div>
-            <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--text-faint)' }}>Logged in today</div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 22, fontWeight: 700, color: stats.activeTokens ? 'var(--cyan)' : 'var(--red)' }}>{stats.activeTokens}</div>
-          </div>
-        </div>
-      </div>}
-
-      {msg && (
-        <div style={{
-          background: msg.type === 'error' ? 'color-mix(in srgb, var(--red) 10%, transparent)' : 'color-mix(in srgb, var(--green) 10%, transparent)',
-          border: `1px solid ${msg.type === 'error' ? 'color-mix(in srgb, var(--red) 20%, transparent)' : 'color-mix(in srgb, var(--green) 20%, transparent)'}`,
-          borderRadius: 8, padding: '10px 14px', marginBottom: 16,
-        }}>
-          <p style={{ color: msg.type === 'error' ? 'var(--red)' : 'var(--green)', fontSize: 16, margin: 0 }}>{msg.text}</p>
-        </div>
-      )}
-
-      {/* Connected brokers */}
-      {credentials.length > 0 && (
-        <>
-          <h2 className="t-panel-title" style={{ fontSize: 18, marginBottom: 12 }}>
-            Connected Brokers ({connectedBrokers.length})
+      {/* Your brokers: status first, with the one action that matters today. */}
+      {!loading && connected.length > 0 && (
+        <section style={{ marginBottom: 24 }}>
+          <h2 className="t-panel-title" style={{ fontSize: 17, margin: '0 0 10px' }}>
+            {needsLogin.length ? `${needsLogin.length === 1 ? 'Your broker needs' : 'Your brokers need'} a login` : 'Your brokers'}
           </h2>
-          <div className="t-grid-auto" style={{ marginBottom: 28 }}>
-            {credentials.map(c => (
-              <div key={c.id} className="t-panel" style={{ padding: 0, opacity: c.is_active ? 1 : 0.5 }}>
-                <div style={{ padding: 18, display: 'flex', alignItems: 'center', gap: 14 }}>
-                  <BrokerLogo broker={c.broker} size={40} />
-                  <div style={{ flex: 1 }}>
-                    <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 17, margin: 0 }}>
-                      {displayName(c.broker)}
-                    </h3>
-                    <p className="t-faint" style={{ margin: '2px 0 0', fontSize: 13 }}>
-                      {/* Without this, a tenant holding one broker for orders and another
-                          for prices sees the same name twice with nothing to tell them
-                          apart, and cannot tell which card is which. */}
-                      {credRole(c) === 'market_data' ? 'Prices only' : 'Prices + orders (paper mode)'} &middot; Added {new Date(c.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}
-                    </p>
-                    {c.is_active && DAILY_LOGIN_BROKERS.includes(c.broker) && (
-                      <p className="t-faint" style={{ margin: '4px 0 0', fontSize: 12 }}>
-                        Login lasts one day. Re-auth each morning before 9:15.
-                      </p>
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
-                    <span className={`t-badge ${c.is_active ? 't-badge-green' : 't-badge-violet'}`} style={{ fontSize: 11, padding: '2px 8px' }}>
-                      {c.is_active ? 'Active' : 'Inactive'}
-                    </span>
-                    {tokenBadge(c)}
-                    <div style={{ display: 'flex', gap: 4 }}>
-                      {c.is_active && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {connected.map(c => {
+              const state = loginState(c)
+              const tone = state === 'live' ? 'var(--green)' : 'var(--red)'
+              const key = `${c.broker}:${credRole(c)}`
+              const daily = DAILY_LOGIN_BROKERS.includes(c.broker)
+              return (
+                <div key={c.id} className="t-panel" style={{ padding: 16, borderColor: state === 'live' ? undefined : 'var(--red)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                    <BrokerLogo broker={c.broker} size={40} />
+                    <div style={{ flex: 1, minWidth: 180 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span style={{ fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 700 }}>{displayName(c.broker)}</span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600, color: tone }}>
+                          <span className={`t-dot ${state === 'live' ? 't-dot-green t-dot-pulse' : 't-dot-red'}`} />
+                          {state === 'live' ? 'Live' : state === 'expired' ? 'Login expired' : 'Login needed'}
+                        </span>
+                      </div>
+                      <div className="t-faint" style={{ fontSize: 13, marginTop: 2 }}>
+                        {credRole(c) === 'market_data' ? 'Prices only' : 'Prices and orders (paper mode)'}
+                        {state === 'live' && c.token_expires_at ? ` · logged in until ${istTime(c.token_expires_at)}` : ''}
+                        {state === 'expired' ? ' · live prices are paused' : ''}
+                        {state === 'never' ? ' · keys saved, finish the login' : ''}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className={`t-btn t-btn-sm ${state === 'live' ? 't-btn-ghost' : 't-btn-primary'}`}
+                        onClick={() => logIn(c.broker)}
+                        disabled={busy === c.broker}
+                        style={state === 'live' ? undefined : { minWidth: 110 }}
+                      >
+                        {busy === c.broker ? 'Opening…' : state === 'live' ? 'Log in again' : `Log in to ${displayName(c.broker)}`}
+                      </button>
+                      {confirmDelete === key ? (
                         <>
-                          <button className="t-btn t-btn-sm t-btn-ghost" style={{ fontSize: 12, padding: '3px 8px' }} onClick={() => handleReAuth(c.broker)}>
-                            Re-auth
-                          </button>
-                          <button className="t-btn t-btn-sm t-btn-danger" style={{ fontSize: 12, padding: '3px 8px' }} onClick={() => handleDelete(c.broker, credRole(c))}>
-                            Disconnect
-                          </button>
+                          <button type="button" className="t-btn t-btn-sm t-btn-danger" onClick={() => handleDelete(c.broker, credRole(c))}>Yes, disconnect</button>
+                          <button type="button" className="t-btn t-btn-sm t-btn-ghost" onClick={() => setConfirmDelete(null)}>Keep</button>
                         </>
+                      ) : (
+                        <button type="button" className="t-btn t-btn-sm t-btn-ghost" onClick={() => setConfirmDelete(key)}>Disconnect</button>
                       )}
                     </div>
                   </div>
+                  {daily && (
+                    <p className="t-faint" style={{ margin: '10px 0 0', fontSize: 12 }}>
+                      {displayName(c.broker)} logins last one trading day. Log in each morning before 9:15 so strategies get live prices.
+                    </p>
+                  )}
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
-        </>
+        </section>
       )}
 
-      {/* Available brokers */}
-      {!loading && availableBrokers.length > 0 && (
-        <>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
-            <h2 className="t-panel-title" style={{ fontSize: 18, margin: 0 }}>
-              Add a broker
+      {/* First connect: three plain steps and the popular brokers. */}
+      {!loading && connected.length === 0 && (
+        <section className="t-panel" style={{ padding: 18, marginBottom: 24 }}>
+          <h2 className="t-panel-title" style={{ fontSize: 18, margin: '0 0 4px' }}>Connect your broker in 3 steps</h2>
+          <p className="t-faint" style={{ margin: '0 0 14px', fontSize: 13 }}>
+            It takes about 2 minutes. Your broker is used for live prices; orders stay in paper mode.
+          </p>
+          <ol style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10, listStyle: 'none', padding: 0, margin: '0 0 16px' }}>
+            {[
+              ['Pick your broker', 'Choose from the list below.'],
+              ['Create an API app', 'We show you exactly what to paste.'],
+              ['Log in once', 'Then one tap each morning.'],
+            ].map(([t, d], i) => (
+              <li key={t} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                <span style={{
+                  width: 26, height: 26, borderRadius: 13, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  background: 'var(--cyan-dim)', color: 'var(--cyan)', fontWeight: 700, fontSize: 13,
+                }}>{i + 1}</span>
+                <span>
+                  <span style={{ display: 'block', fontWeight: 600, fontSize: 14 }}>{t}</span>
+                  <span className="t-faint" style={{ fontSize: 12 }}>{d}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 10 }}>
+            {popular.map(b => brokerTile(b, true))}
+          </div>
+        </section>
+      )}
+
+      {/* Every other broker, behind a search. */}
+      {!loading && available.length > 0 && (
+        <section style={{ marginBottom: 24 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10, flexWrap: 'wrap' }}>
+            <h2 className="t-panel-title" style={{ fontSize: 17, margin: 0 }}>
+              {connected.length ? 'Add another broker' : 'All brokers'}
             </h2>
             <input
               className="t-input"
               type="search"
               placeholder="Search brokers"
               value={search}
-              onChange={e => setSearch(e.target.value)}
+              onChange={e => { setSearch(e.target.value); if (e.target.value) setShowAll(true) }}
               aria-label="Search brokers"
               style={{ maxWidth: 240, width: '100%' }}
             />
           </div>
-          {matching.length === 0 && (
-            <p className="t-faint" style={{ fontSize: 14, marginBottom: 20 }}>No broker matches “{search}”.</p>
-          )}
-          {[
-            { title: 'Indian brokers', list: indianBrokers },
-            { title: 'Crypto & global', list: globalBrokers },
-          ].filter(g => g.list.length > 0).map(group => (
-            <div key={group.title} style={{ marginBottom: 20 }}>
-              <p className="t-label" style={{ margin: '0 0 8px' }}>{group.title}</p>
-              <div className="t-grid-auto">
-                {group.list.map(broker => {
-                  const meta = metadataMap[broker]
-                  const isOAuth = meta?.oauth_available ?? false
-                  return (
-                    <button
-                      key={broker}
-                      type="button"
-                      className="t-panel"
-                      style={{ padding: 14, textAlign: 'left', cursor: 'pointer', display: 'flex', gap: 12, alignItems: 'flex-start', color: 'inherit', font: 'inherit' }}
-                      onClick={() => openForm(broker)}
-                    >
-                      <BrokerLogo broker={broker} size={36} />
-                      <span style={{ minWidth: 0 }}>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <span style={{ fontSize: 15, fontWeight: 600 }}>{displayName(broker)}</span>
-                          <span className={`t-badge ${isOAuth ? 't-badge-cyan' : 't-badge-violet'}`} style={{ fontSize: 10, padding: '1px 6px' }}>
-                            {isOAuth ? 'One-tap login' : 'API keys'}
-                          </span>
-                        </span>
-                        {meta?.description && (
-                          <span className="t-faint" style={{
-                            display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden',
-                            fontSize: 12, marginTop: 4,
-                          }}>
-                            {meta.description}
-                          </span>
-                        )}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
+          {connected.length > 0 && !q && popular.length > 0 && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8, marginBottom: 10 }}>
+              {popular.map(b => brokerTile(b))}
             </div>
-          ))}
-        </>
+          )}
+          {!showAll && !q ? (
+            <button type="button" className="t-btn t-btn-ghost t-btn-sm" onClick={() => setShowAll(true)}>
+              Show all {available.length} brokers
+            </button>
+          ) : (
+            <>
+              {matching.length === 0 && (
+                <p className="t-faint" style={{ fontSize: 14 }}>No broker matches “{search}”.</p>
+              )}
+              {[
+                { title: 'Indian brokers', list: indianBrokers },
+                { title: 'Crypto & global', list: globalBrokers },
+              ].filter(g => g.list.length > 0).map(group => (
+                <div key={group.title} style={{ marginBottom: 14 }}>
+                  <p className="t-label" style={{ margin: '0 0 6px' }}>{group.title}</p>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8 }}>
+                    {group.list.map(b => brokerTile(b))}
+                  </div>
+                </div>
+              ))}
+            </>
+          )}
+        </section>
       )}
 
       {/* TradingView webhook */}
@@ -569,134 +447,14 @@ export default function BrokersPage() {
         </div>
       </details>
 
-      {/* Credential form dialog */}
-      {showForm && (
-        <Dialog onClose={closeForm} title={`Connect ${displayName(form.broker)}`}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 4 }}>
-            <p style={{ margin: 0, fontSize: 16, opacity: 0.85, lineHeight: 1.5 }}>
-              Enter your <b>{displayName(form.broker)}</b> API credentials. They are encrypted before they are stored.
-              We never ask for — and never store — your trading PIN or password.
-            </p>
-
-            {/* Which job this credential does. Stated in plain terms because the wrong
-                answer is silent and expensive: a market-data credential saved as
-                execution replaces the broker that places your orders, and nothing
-                reports an error. And an execution credential cannot price anything, so
-                picking execution for a feed leaves every quote blank. */}
-            <div>
-              <label className="t-label">This credential is for</label>
-              <div style={{ display: 'flex', gap: 8 }}>
-                {([
-                  ['execution', 'Placing orders', 'The broker that executes your trades.'],
-                  ['market_data', 'Pricing only', 'Reads quotes and depth; cannot place orders.'],
-                ] as const).map(([value, label, hint]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => { form.role = value }}
-                    className={`t-btn t-btn-sm ${form.role === value ? 't-btn-primary' : 't-btn-ghost'}`}
-                    style={{ flex: 1, flexDirection: 'column', alignItems: 'flex-start', padding: '8px 10px', height: 'auto' }}
-                  >
-                    <span style={{ fontSize: 14, fontWeight: 600 }}>{label}</span>
-                    <span style={{ fontSize: 12, opacity: 0.7, textAlign: 'left', whiteSpace: 'normal' }}>{hint}</span>
-                  </button>
-                ))}
-              </div>
-              {form.role === 'market_data' && (
-                <p style={{ margin: '6px 0 0', fontSize: 13, opacity: 0.75, lineHeight: 1.45 }}>
-                  Your existing order broker is untouched. Instruments will be priced by
-                  this broker and executed by the other.
-                </p>
-              )}
-            </div>
-
-            {metadataMap[form.broker]?.fields.map((field: BrokerFieldMeta) => {
-              if (field.key === 'client_code') {
-                return (
-                  <div key={field.key} style={{ marginBottom: 12 }}>
-                    <label className="t-label">{field.label}</label>
-                    <input
-                      className="t-input"
-                      value={form.client_code}
-                      onChange={e => { form.client_code = e.target.value }}
-                      placeholder={field.placeholder || `Your ${displayName(form.broker)} ${field.label}`}
-                    />
-                  </div>
-                )
-              }
-              if (field.key === 'client_id' || field.key === 'api_key') {
-                return (
-                  <div key={field.key} style={{ marginBottom: 12 }}>
-                    <label className="t-label">{field.label}</label>
-                    <input
-                      className="t-input"
-                      value={field.key === 'client_id' ? form.client_id : form.api_key}
-                      onChange={e => {
-                        if (field.key === 'client_id') form.client_id = e.target.value
-                        else form.api_key = e.target.value
-                      }}
-                      placeholder={field.placeholder || `Your ${displayName(form.broker)} ${field.label}`}
-                    />
-                  </div>
-                )
-              }
-              if (field.key === 'secret_key') {
-                return (
-                  <div key={field.key} style={{ marginBottom: 12 }}>
-                    <label className="t-label">{field.label}</label>
-                    <input
-                      className="t-input"
-                      type="password"
-                      value={form.secret_key}
-                      onChange={e => { form.secret_key = e.target.value }}
-                      placeholder={field.placeholder || `Your ${displayName(form.broker)} ${field.label}`}
-                    />
-                  </div>
-                )
-              }
-              return null
-            })}
-
-            {(metadataMap[form.broker]?.additional_params_fields || []).map((field: BrokerFieldMeta) => (
-              <div key={field.key} style={{ marginBottom: 12 }}>
-                <label className="t-label">{field.label}</label>
-                <input
-                  className="t-input"
-                  type={field.type === 'password' ? 'password' : 'text'}
-                  value={form.totp_secret}
-                  onChange={e => { form.totp_secret = e.target.value }}
-                  placeholder={field.placeholder}
-                />
-              </div>
-            ))}
-
-            {form.broker === 'fyers' && (
-              <div style={{ marginBottom: 12 }}>
-                <label className="t-label">App ID (Client ID)</label>
-                <input
-                  className="t-input"
-                  value={form.client_id}
-                  onChange={e => { form.client_id = e.target.value }}
-                  placeholder="Your Fyers App ID"
-                />
-              </div>
-            )}
-
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
-              <button className="t-btn t-btn-ghost" onClick={closeForm} style={{ width: 'auto', marginTop: 0 }}>
-                Cancel
-              </button>
-              <button
-                className="t-btn t-btn-primary"
-                onClick={handleSave}
-                disabled={saving}
-                style={{ width: 'auto', marginTop: 0, minWidth: 120 }}
-              >
-                {saving ? 'Saving…' : 'Connect'}
-              </button>
-            </div>
-          </div>
-        </Dialog>
+      {wizardBroker && (
+        <ConnectWizard
+          broker={wizardBroker}
+          meta={metadataMap[wizardBroker]}
+          displayName={displayName(wizardBroker)}
+          onClose={() => setWizardBroker(null)}
+          onSaved={(text) => { showMsg(text); load() }}
+        />
       )}
     </div>
   )
