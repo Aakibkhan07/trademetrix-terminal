@@ -27,6 +27,7 @@ function NavIcon({ href, active }: { href: string; active?: boolean }) {
   if (href === '/marketplace') return <svg {...common}><path d="M6 6h15l-1.5 9h-12z"/><path d="M6 6L5 3H2"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/></svg>
   if (href === '/strategies/builder') return <svg {...common}><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><path d="M14 6h3"/><path d="M6 14v3"/></svg>
   if (href === '/backtest') return <svg {...common}><path d="M9 3H5a2 2 0 0 0-2 2v4"/><path d="M15 3h4a2 2 0 0 1 2 2v4"/><path d="M9 21H5a2 2 0 0 1-2-2v-4"/><path d="M15 21h4a2 2 0 0 1 2-2v-4"/><path d="M9 9h6v6H9z"/></svg>
+  if (href === '/strategies/results') return <svg {...common}><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/></svg>
   if (href === '/analytics') return <svg {...common}><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>
   if (href === '/marketdata') return <svg {...common}><circle cx="11" cy="11" r="7"/><path d="M21 21l-3.5-3.5"/></svg>
   if (href === '/terminal') return <svg {...common}><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
@@ -62,6 +63,7 @@ const USER_SECTIONS = [
     label: 'Strategies',
     items: [
       { href: '/strategies', label: 'Strategies' },
+      { href: '/strategies/results', label: 'Results' },
       { href: '/strategies/builder', label: 'Builder' },
       { href: '/backtest', label: 'Backtest' },
     ],
