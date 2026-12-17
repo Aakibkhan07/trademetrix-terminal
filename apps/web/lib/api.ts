@@ -489,6 +489,26 @@ async function _request<T>(path: string, options: ApiOptions = {}): Promise<T> {
 export const backtestExportUrl = (runId: string, format: string) =>
   `${API_BASE}/backtests/${runId}/export?format=${format}`
 
+export interface TrackRecordStrategy {
+  strategy_id: string
+  name: string
+  index: string
+  stop_loss_pct: number | null
+  reward_risk: number | null
+  trailing_stop: boolean
+  backtest: null | {
+    passed: boolean
+    in_sample: { trades: number | null; win_rate: number | null; return_pct: number | null }
+    unseen: { trades: number | null; win_rate: number | null; return_pct: number | null; profit_factor: number | null; max_drawdown_pct: number | null }
+  }
+  paper: { trades: number; win_rate: number | null; net_pnl: number | null; best: number | null; worst: number | null }
+}
+
+export interface TrackRecordResponse {
+  research_run: string | null
+  strategies: TrackRecordStrategy[]
+}
+
 export const api = {
   get: <T>(path: string, signal?: AbortSignal) => request<T>(path, { signal }),
   post: <T>(path: string, body?: unknown, signal?: AbortSignal) => request<T>(path, { method: 'POST', body, signal }),
@@ -958,6 +978,7 @@ export const api = {
   marginEstimate: (data: { index_symbol: string; legs: Record<string, unknown>[]; broker?: string }) =>
     request<MarginEstimateResponse>('/margin-estimate/', { method: 'POST', body: data }),
 
+  trackRecord: () => request<TrackRecordResponse>('/track-record'),
   forwardTests: {
     // `GET /forward-tests/` answers `{ items: ForwardTestItem[] }` — `ForwardTestListResponse`
     // in `routes/v1_forward.py`. It was typed as a bare array, which is what let

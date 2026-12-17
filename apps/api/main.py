@@ -64,6 +64,7 @@ from broker_connect.execution.routes import router as exec_router
 from routes.v1_reports import router as reports_router
 from routes.v1_tracker import router as tracker_router
 from routes.v1_forward import router as forward_router
+from routes.v1_track_record import router as track_record_router
 
 logger = logging.getLogger(__name__)
 
@@ -436,6 +437,7 @@ app.include_router(subscriptions_router, prefix="/api/v1")
 app.include_router(referrals_router, prefix="/api/v1")
 app.include_router(broker_webhook_router, prefix="/api/v1")
 app.include_router(forward_router, prefix="/api/v1")
+app.include_router(track_record_router, prefix="/api/v1")
 
 # Broker self-serve connect + mirror/Live fan-out engine (namespaced package)
 app.include_router(broker_connect_router)   # /api/broker/*  (self-serve OAuth)

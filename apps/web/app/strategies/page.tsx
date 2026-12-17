@@ -205,6 +205,7 @@ export default function StrategiesPage() {
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <a href="/strategies/results" className="t-btn t-btn-sm t-btn-primary">Results</a>
           <a href="/strategies/catalog" className="t-btn t-btn-sm">Catalog</a>
           <a href="/strategies/multi-leg" className="t-btn t-btn-sm">Multi-Leg</a>
           <button className="t-btn-primary" onClick={() => setShowCreate(true)}>
