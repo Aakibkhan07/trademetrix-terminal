@@ -1,8 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { api } from '@/lib/api'
-import { FEED_PROBE, feedState, marketOpen, type FeedState, type FeedStatus } from '@/lib/feed-state'
+import { FEED_LABEL, useFeedState } from '@/lib/use-feed-state'
 
 /**
  * Bottom status bar.
@@ -14,17 +13,8 @@ import { FEED_PROBE, feedState, marketOpen, type FeedState, type FeedStatus } fr
  * shows India time instead of the browser's time labelled "UTC".
  */
 
-const LABEL: Record<FeedState['kind'], { dot: string; text: (b?: string) => string }> = {
-  loading: { dot: 't-dot-amber', text: () => 'CHECKING PRICES' },
-  offline: { dot: 't-dot-red', text: () => 'SERVER UNREACHABLE' },
-  live: { dot: 't-dot-green t-dot-pulse', text: (b) => `LIVE PRICES · ${(b || '').toUpperCase()}` },
-  delayed: { dot: 't-dot-amber', text: (b) => `PRICES DELAYED · ${(b || '').toUpperCase()}` },
-  none: { dot: 't-dot-red', text: () => 'NO LIVE PRICES · LOG IN TO BROKER' },
-  closed: { dot: 't-dot-gray', text: () => 'MARKET CLOSED' },
-}
-
 export default function StatusBar() {
-  const [state, setState] = useState<FeedState>({ kind: 'loading' })
+  const state = useFeedState()
   const [time, setTime] = useState('')
 
   useEffect(() => {
@@ -34,29 +24,13 @@ export default function StatusBar() {
     return () => clearInterval(id)
   }, [])
 
-  useEffect(() => {
-    let cancelled = false
-    const check = async () => {
-      let status: FeedStatus | null = null
-      try {
-        status = await api.get<FeedStatus>(`/marketdata/feed/status?symbols=${encodeURIComponent(FEED_PROBE)}`)
-      } catch {
-        status = null
-      }
-      if (!cancelled) setState(feedState(status, marketOpen()))
-    }
-    check()
-    const id = setInterval(check, 30000)
-    return () => { cancelled = true; clearInterval(id) }
-  }, [])
-
-  const label = LABEL[state.kind]
+  const label = FEED_LABEL[state.kind]
   const broker = 'broker' in state ? state.broker : undefined
 
   return (
     <div className="t-statusbar">
       <div className="t-statusbar-left">
-        <span className="t-status-item" title="Whether the server is receiving live market prices">
+        <span className="t-status-item" title="Whether the server is receiving live market prices" style={{ textTransform: 'uppercase' }}>
           <span className={`t-dot ${label.dot}`} />
           {label.text(broker)}
         </span>

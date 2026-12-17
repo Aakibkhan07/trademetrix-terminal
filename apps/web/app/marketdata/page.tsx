@@ -8,6 +8,7 @@ import { api } from '@/lib/api'
 import { useUIStore } from '@/lib/stores/ui-store'
 import Chart from '@/components/chart'
 import { fmtNum, fmtPct, fmtSigned, numOrNull, NO_VALUE } from '@/lib/format'
+import { FEED_LABEL, useFeedState } from '@/lib/use-feed-state'
 
 type WatchItem = { symbol: string; name: string; type: string }
 
@@ -65,12 +66,12 @@ const ALL_SYMBOLS: WatchItem[] = [
 ]
 
 export default function MarketDataPage() {
-  const { ticks, connected, feedMode, subscribe, startFeed, stopFeed } = useMarketData()
+  const { ticks, feedMode, subscribe } = useMarketData()
+  const feed = useFeedState()
   const ticksRef = useRef(ticks)
   ticksRef.current = ticks
   const { toast } = useToast()
   const openQuickOrder = useUIStore(s => s.openQuickOrder)
-  const [feedOn, setFeedOn] = useState(false)
   const [apiIndices, setApiIndices] = useState<WatchItem[]>([])
   const [apiStocks, setApiStocks] = useState<WatchItem[]>([])
   const [search, setSearch] = useState('')
@@ -146,11 +147,6 @@ export default function MarketDataPage() {
   }, [subscribe, customItems])
 
   useEffect(() => { loadWatchlist() }, [loadWatchlist])
-
-  const toggleFeed = async () => {
-    if (feedOn) { await stopFeed(); setFeedOn(false) }
-    else { await startFeed(); setFeedOn(true) }
-  }
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -243,8 +239,8 @@ export default function MarketDataPage() {
         <div>
           <h1 style={{ fontSize: 24, fontWeight: 700, margin: 0, letterSpacing: '-0.02em' }}>Market Data</h1>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2, fontSize: 14 }}>
-            <span className={`t-dot ${connected ? 't-dot-green t-dot-pulse' : 't-dot-red'}`} />
-            <span className={connected ? 't-up' : 't-down'}>{connected ? 'Connected' : 'Disconnected'}</span>
+            <span className={`t-dot ${FEED_LABEL[feed.kind].dot}`} />
+            <span>{FEED_LABEL[feed.kind].text('broker' in feed ? feed.broker : undefined)}</span>
             <span className="t-faint">&middot;</span>
             <span className="t-sub">{Object.keys(ticks).length} symbols</span>
             {feedMode === 'simulator' && (
@@ -255,9 +251,6 @@ export default function MarketDataPage() {
         <div style={{ display: 'flex', gap: 6 }}>
           <button className="t-btn t-btn-sm t-btn-ghost" onClick={() => setShowAddModal(true)}>
             + Add Symbol
-          </button>
-          <button className={`t-btn t-btn-sm ${feedOn ? 't-btn-ghost' : 't-btn-primary'}`} onClick={toggleFeed}>
-            {feedOn ? 'Stop Feed' : 'Start Feed'}
           </button>
         </div>
       </div>
@@ -277,7 +270,7 @@ export default function MarketDataPage() {
 
       {/* Top Movers */}
       {sortedTicks.length > 0 && (
-        <div className="t-grid-2" style={{ gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 8 }}>
           {sortedTicks.slice(0, 8).map((t) => {
             // Not `?? 0`. `GET /marketdata/quote` returns a real `last_price` with
             // `change`/`change_pct` as **null** when it has no real change for the instrument, and
@@ -358,7 +351,7 @@ export default function MarketDataPage() {
         <div className="t-panel-header">
           <h3 className="t-panel-title">
             Live Ticks
-            <span className={`t-dot ${connected ? 't-dot-green t-dot-pulse' : 't-dot-red'}`} style={{ marginLeft: 8 }} />
+            <span className={`t-dot ${FEED_LABEL[feed.kind].dot}`} style={{ marginLeft: 8 }} />
           </h3>
         </div>
         {filtered.length > 0 ? (

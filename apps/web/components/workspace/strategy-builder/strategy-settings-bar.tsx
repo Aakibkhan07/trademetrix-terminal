@@ -24,7 +24,7 @@ function Select({ label, value, options, onChange }: {
   return (
     <label className="t-label" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: 'var(--text-sub)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
       {LABELS[label] || label}
-      <select className="t-select" value={value} onChange={e => onChange(e.target.value)} style={{ fontSize: 13, padding: '2px 6px' }}>
+      <select className="t-select" value={value} onChange={e => onChange(e.target.value)} style={{ fontSize: 13, padding: '2px 26px 2px 6px', minWidth: 64 }}>
         {options.map(o => <option key={o} value={o}>{o}</option>)}
       </select>
     </label>

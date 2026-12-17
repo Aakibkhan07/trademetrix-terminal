@@ -65,7 +65,7 @@ export default function BeginnerBuilder({ onResult, onError }: Props) {
           <button
             key={i}
             className="t-btn t-btn-ghost"
-            style={{ textAlign: 'left', fontSize: 12, padding: '5px 8px', height: 'auto', lineHeight: 1.4, color: 'var(--text-sub)' }}
+            style={{ textAlign: 'left', fontSize: 12, padding: '5px 8px', height: 'auto', lineHeight: 1.4, color: 'var(--text-sub)', whiteSpace: 'normal', justifyContent: 'flex-start', width: '100%' }}
             onClick={() => setPrompt(ex)}
           >
             {ex}
