@@ -51,6 +51,27 @@ SAFE_PATHS = {
 CSRF_COOKIE_NAME = "csrf_token"
 
 
+
+def cookie_domain_for(request) -> str | None:
+    """The configured cookie domain, but only when the browser is actually on it.
+
+    The web app proxies `/api/*` to this service, so the browser sees the web host
+    (trademetrix-demo.onrender.com, or app.trademetrix.co since Dec 17). A cookie whose
+    Domain does not match the page's host is dropped by the browser, and without the CSRF
+    cookie every POST answers 403. So the domain is sent only when the browser's host
+    (the forwarded host when proxied) is that domain or under it; otherwise the cookie
+    is host-only, which is always accepted.
+    """
+    configured = (settings.cookie_domain or "").strip().lstrip(".").lower()
+    if not configured:
+        return None
+    headers = getattr(request, "headers", {}) or {}
+    host = (headers.get("x-forwarded-host") or headers.get("host") or "").split(",")[0].strip()
+    host = host.split(":")[0].lower()
+    if host == configured or host.endswith("." + configured):
+        return settings.cookie_domain
+    return None
+
 class CSRFProtectMiddleware(BaseHTTPMiddleware):
     def __init__(self, app: ASGIApp):
         super().__init__(app)
@@ -99,7 +120,7 @@ class CSRFProtectMiddleware(BaseHTTPMiddleware):
                 secure=cookie_secure,
                 samesite=cookie_samesite,
                 path="/",
-                domain=settings.cookie_domain or None,
+                domain=cookie_domain_for(request),
             )
             response.headers["X-CSRF-Token"] = token
         elif not request.cookies.get(CSRF_COOKIE_NAME):
@@ -111,7 +132,7 @@ class CSRFProtectMiddleware(BaseHTTPMiddleware):
                 secure=cookie_secure,
                 samesite=cookie_samesite,
                 path="/",
-                domain=settings.cookie_domain or None,
+                domain=cookie_domain_for(request),
             )
             response.headers["X-CSRF-Token"] = token
 
