@@ -156,6 +156,9 @@ class BuyerBase(BaseStrategy):
         #: closes the copies of exactly the users who took the entry, so a user
         #: assigned mid-trade never gets a sell with nothing to sell.
         self._mirror_book: dict[str, list[str]] = {}
+        #: Symbols whose entry paper order was actually filled for the owner. An exit is
+        #: sent only for these, so a failed or lost entry never turns into a naked short.
+        self._owner_open: list[str] = []
 
     @property
     def riskguard(self) -> Optional[RiskGuard]:
@@ -416,7 +419,16 @@ class BuyerBase(BaseStrategy):
             mirrors = await self._mirror_user_ids()
         else:
             mirrors = self._mirror_book.pop(symbol, [])
-        owner_ok = await self._submit_paper_order(self.bc.user_id, symbol, side, qty, tag)
+        if is_buy or symbol in self._owner_open:
+            owner_ok = await self._submit_paper_order(self.bc.user_id, symbol, side, qty, tag)
+        else:
+            owner_ok = False
+            logger.warning("%s: no filled entry for %s, exit not sent (tag=%s)", self.bc.strategy_id, symbol, tag)
+        if owner_ok:
+            if is_buy:
+                self._owner_open.append(symbol)
+            elif symbol in self._owner_open:
+                self._owner_open.remove(symbol)
         filled_mirrors: list[str] = []
         for uid in mirrors:
             if await self._submit_paper_order(uid, symbol, side, qty, tag):
@@ -640,6 +652,7 @@ class BuyerBase(BaseStrategy):
             "step": self.step,
             "pos": pos,
             "mirror_book": self._mirror_book,
+            "owner_open": self._owner_open,
         }
 
     def from_state(self, s: dict) -> None:
@@ -664,5 +677,6 @@ class BuyerBase(BaseStrategy):
         self.pos = s.get("pos")
         book = s.get("mirror_book") or {}
         self._mirror_book = {str(k): [str(u) for u in v] for k, v in book.items() if isinstance(v, list)}
+        self._owner_open = [str(x) for x in (s.get("owner_open") or [])]
         if self.pos and self.pos.get("entry_ts"):
             self.pos["entry_ts"] = datetime.fromisoformat(self.pos["entry_ts"])

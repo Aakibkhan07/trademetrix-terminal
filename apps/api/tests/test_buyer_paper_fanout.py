@@ -154,3 +154,24 @@ async def test_order_carries_the_config_id_in_reason_not_the_uuid_column(gate):
     order = gate.await_args_list[0].args[1]
     assert order.strategy_id is None
     assert order.reason == "B1-momentum:entry"
+
+
+async def test_exit_without_a_filled_entry_is_not_sent(gate):
+    """A lost or failed entry must not turn the exit into a naked short."""
+    s = _strategy()
+    s._mirror_user_ids = AsyncMock(return_value=[])
+    await s._place_order("NSE:NIFTY26DEC25900CE", "SELL", 65, "B1-momentum:exit", premium=120.0)
+    assert gate.await_count == 0
+
+    await s._place_order("NSE:NIFTY26DEC25900CE", "BUY", 65, "B1-momentum:entry", premium=100.0)
+    await s._place_order("NSE:NIFTY26DEC25900CE", "SELL", 65, "B1-momentum:exit", premium=120.0)
+    assert [c.args[1].side.value for c in gate.await_args_list] == ["BUY", "SELL"]
+    assert s._owner_open == []
+
+
+def test_owner_open_survives_a_restart():
+    s = _strategy()
+    s._owner_open = ["NSE:NIFTY26DEC25900CE"]
+    t = _strategy()
+    t.from_state(s.to_state())
+    assert t._owner_open == ["NSE:NIFTY26DEC25900CE"]
