@@ -113,6 +113,45 @@ export function monthlyPnl(trades: ClosedTrade[]): { month: string; pnl: number 
     .map(([month, pnl]) => ({ month, pnl: Math.round(pnl * 100) / 100 }))
 }
 
+/** The IST calendar day (YYYY-MM-DD) of a timestamp, or null when it doesn't parse. */
+export function istDay(iso: string): string | null {
+  const when = new Date(iso)
+  if (Number.isNaN(when.getTime())) return null
+  const ist = new Date(when.getTime() + 330 * 60_000)
+  return `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${String(ist.getUTCDate()).padStart(2, '0')}`
+}
+
+export interface DayPnl { day: string; pnl: number; trades: number }
+
+/** Realised P&L and closed-trade count per IST calendar day, keyed by YYYY-MM-DD. */
+export function dailyPnl(trades: ClosedTrade[]): Map<string, DayPnl> {
+  const byDay = new Map<string, DayPnl>()
+  for (const t of trades) {
+    const day = istDay(t.closedAt)
+    if (!day) continue
+    const cur = byDay.get(day) ?? { day, pnl: 0, trades: 0 }
+    cur.pnl = Math.round((cur.pnl + t.pnl) * 100) / 100
+    cur.trades += 1
+    byDay.set(day, cur)
+  }
+  return byDay
+}
+
+/** One month laid out as weeks (Monday first) for a calendar grid; days outside the month are null. */
+export function monthGrid(year: number, month: number): (string | null)[][] {
+  const first = new Date(Date.UTC(year, month - 1, 1))
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  const lead = (first.getUTCDay() + 6) % 7
+  const cells: (string | null)[] = Array(lead).fill(null)
+  for (let d = 1; d <= days; d++) {
+    cells.push(`${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`)
+  }
+  while (cells.length % 7) cells.push(null)
+  const weeks: (string | null)[][] = []
+  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7))
+  return weeks
+}
+
 /** Winning and losing closed trades. A trade that closed at exactly 0 is neither. */
 export function winLoss(trades: ClosedTrade[]): { wins: number; losses: number } {
   return {

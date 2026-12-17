@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from application.services.engine_service import EngineService
@@ -59,8 +59,12 @@ async def execute_trade(req: ExecuteSignalRequest, current_user: UserProfile = D
 
 
 @router.get("/orders")
-async def get_orders(current_user: UserProfile = Depends(get_current_user)):
-    orders = await _engine_service.get_orders(current_user.id)
+async def get_orders(
+    limit: int = Query(100, ge=1, le=2000),
+    current_user: UserProfile = Depends(get_current_user),
+):
+    # The P&L calendar asks for a longer history (up to 2000 fills); everything else keeps 100.
+    orders = await _engine_service.get_orders(current_user.id, limit=limit)
     return {"orders": orders}
 
 

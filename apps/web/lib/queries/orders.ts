@@ -12,6 +12,16 @@ export function useOrders() {
   })
 }
 
+/** A longer order history (up to 2000 fills) for the P&L calendar. It changes slowly, so it refreshes once a minute. */
+export function useOrderHistory() {
+  return useQuery({
+    queryKey: ['orders', 'history'],
+    queryFn: () => api.engine.orders(2000),
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  })
+}
+
 export function usePositions() {
   return useQuery({
     queryKey: ['positions'],

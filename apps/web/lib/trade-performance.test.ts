@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-import { closedTrades, drawdownSeries, equityCurve, monthlyPnl, winLoss } from './trade-performance.js'
+import { closedTrades, dailyPnl, drawdownSeries, equityCurve, istDay, monthGrid, monthlyPnl, winLoss } from './trade-performance.js'
 import type { PerfOrder } from './trade-performance.js'
 
 function fill(symbol: string, side: string, quantity: number, price: number, at: string, status = 'FILLED'): PerfOrder {
@@ -76,6 +76,31 @@ test('a fill late on the last day of a month counts in its IST month', () => {
     fill('A', 'SELL', 1, 110, '2026-11-30T19:00:00Z'), // 00:30 IST on Dec 1
   ])
   assert.deepEqual(monthlyPnl(trades), [{ month: '2026-12', pnl: 10 }])
+})
+
+test('daily P&L adds up the trades that closed on each IST day', () => {
+  const trades = closedTrades([
+    fill('A', 'BUY', 1, 100, '2026-12-16T04:00:00Z'),
+    fill('A', 'SELL', 1, 130, '2026-12-16T05:00:00Z'),   // +30 on Dec 16
+    fill('A', 'BUY', 2, 100, '2026-12-16T06:00:00Z'),
+    fill('A', 'SELL', 2, 90, '2026-12-16T07:00:00Z'),    // -20 on Dec 16
+    fill('B', 'BUY', 1, 50, '2026-12-16T19:00:00Z'),     // 00:30 IST Dec 17
+    fill('B', 'SELL', 1, 55, '2026-12-16T19:30:00Z'),    // +5 on Dec 17 (IST)
+  ])
+  const days = dailyPnl(trades)
+  assert.deepEqual(days.get('2026-12-16'), { day: '2026-12-16', pnl: 10, trades: 2 })
+  assert.deepEqual(days.get('2026-12-17'), { day: '2026-12-17', pnl: 5, trades: 1 })
+  assert.equal(istDay('not a date'), null)
+})
+
+test('the month grid starts on Monday and keeps every day of the month once', () => {
+  const weeks = monthGrid(2026, 12) // Dec 1, 2026 is a Tuesday
+  assert.equal(weeks[0][0], null)
+  assert.equal(weeks[0][1], '2026-12-01')
+  const days = weeks.flat().filter(Boolean)
+  assert.equal(days.length, 31)
+  assert.equal(days[30], '2026-12-31')
+  assert.ok(weeks.every(w => w.length === 7))
 })
 
 test('the portal page no longer draws performance from random numbers', () => {
