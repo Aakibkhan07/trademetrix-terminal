@@ -11,6 +11,7 @@ import { api } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { useUIStore } from '@/lib/stores/ui-store'
 import { fmtPct, numOrNull, NO_VALUE } from '@/lib/format'
+import { PnlCalendar } from '@/components/pnl-calendar'
 
 interface WatchItem { symbol: string; name: string; type: string }
 interface Order {
@@ -392,6 +393,8 @@ export default function PortfolioPage() {
             </div>
           )}
         </div>
+
+        <PnlCalendar />
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, alignItems: 'start' }}>
           <div className="t-panel" style={{ padding: 0 }}>

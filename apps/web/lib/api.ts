@@ -753,7 +753,7 @@ export const api = {
       is_paper?: boolean; source?: string;
     }) => request('/engine/trade', { method: 'POST', body: data }),
     runs: () => request('/engine/runs'),
-    orders: () => request('/engine/orders'),
+    orders: (limit?: number) => request(limit ? `/engine/orders?limit=${limit}` : '/engine/orders'),
     cancelOrder: (orderId: string) => request(`/engine/orders/${orderId}/cancel`, { method: 'POST' }),
     modifyOrder: (orderId: string, changes: { quantity?: number; price?: number; trigger_price?: number }) =>
       request(`/engine/orders/${orderId}/modify`, { method: 'POST', body: changes }),
