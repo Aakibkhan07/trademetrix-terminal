@@ -16,7 +16,15 @@ import logging
 from datetime import date, datetime, time, timedelta, timezone
 
 from core.db import get_supabase
-from core.models import Exchange, NormalizedOrder, OrderSide, OrderType, ProductType
+from core.models import (
+    Exchange,
+    InstrumentType,
+    NormalizedOrder,
+    OptionType,
+    OrderSide,
+    OrderType,
+    ProductType,
+)
 from core.safe_query import async_safe_execute
 from market.fyers_symbols import INDEX_SPOT, parse_option_symbol
 
@@ -109,6 +117,12 @@ async def settle_expired_positions(now: datetime | None = None) -> list[dict]:
             product=ProductType.INTRADAY,
             quantity=abs(qty),
             price=price,
+            # The contract itself, so the stored row reads as an option settlement and not
+            # as an equity order (Dec 17 the row came out as instrument_type EQ).
+            instrument_type=InstrumentType.OPT,
+            strike_price=float(parsed["strike"]),
+            option_type=OptionType(str(parsed["option_type"]).upper()),
+            expiry_date=parsed["expiry"].isoformat(),
             is_paper=True,
             source=SOURCE,
             reason=f"Expired {parsed['expiry'].isoformat()}, settled at {price:.2f} (index {spot:.2f})",

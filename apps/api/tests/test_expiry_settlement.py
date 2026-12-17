@@ -92,3 +92,42 @@ async def test_no_index_price_skips():
          patch("engine.gate.execute_order", execute):
         assert await es.settle_expired_positions(now) == []
     execute.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_settlement_order_names_the_option_contract():
+    positions = [{"user_id": "u1", "symbol": "BSE:SENSEX26D1783600CE", "quantity": 1000}]
+    sent = []
+
+    async def fake_execute(user_id, order, source):
+        sent.append(order)
+        return OrderResult(success=True, message="ok", status="filled")
+
+    now = datetime(2026, 12, 17, 15, 40, tzinfo=es.IST)
+    with patch.object(es, "open_paper_option_positions", AsyncMock(return_value=positions)), \
+         patch.object(es, "_spot_price", AsyncMock(return_value=83000.0)), \
+         patch("engine.gate.execute_order", side_effect=fake_execute):
+        await es.settle_expired_positions(now)
+    order = sent[0]
+    assert order.instrument_type.value == "OPT"
+    assert order.option_type.value == "CE"
+    assert order.strike_price == 83600.0
+    assert order.expiry_date == "2026-12-17"
+
+
+@pytest.mark.asyncio
+async def test_paper_fill_uses_settlement_price_not_last_trade():
+    """Dec 17: the last trade was 0.50 while the settlement price was 0.05."""
+    from core.models import Exchange, NormalizedOrder, OrderSide, OrderType, ProductType
+    from paper.fill_engine import FillEngine
+    from paper.models import PaperConfig
+
+    order = NormalizedOrder(
+        symbol="BSE:SENSEX26D1783600CE", exchange=Exchange.BSE, product=ProductType.INTRADAY,
+        side=OrderSide.SELL, order_type=OrderType.MARKET,
+        quantity=1000, price=0.05, is_paper=True, source="expiry_settlement",
+    )
+    with patch("paper.fill_engine.market_cache.get_quote", return_value={"last_price": 0.5}):
+        fill = await FillEngine(PaperConfig()).simulate_fill(order, "u1")
+    assert fill.filled_price == 0.05
+    assert fill.filled_quantity == 1000
