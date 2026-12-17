@@ -130,29 +130,38 @@ class PortfolioManager:
             brokers=brokers,
         )
 
-    async def refresh_recent(self, user_id: str, broker: str, max_age: float = 3.0) -> PortfolioState:
-        """Refresh for screens that only read: reuse a refresh finished in the last
-        ``max_age`` seconds, or join one already running, instead of starting another.
+    async def refresh_recent(
+        self, user_id: str, broker: str, max_age: float = 3.0, serve_stale_for: float = 60.0,
+    ) -> PortfolioState:
+        """Refresh for screens that only read, without making them wait.
 
-        The positions and funds panels poll every few seconds, often at the same moment,
-        and each full refresh reads positions, holdings, funds and orders. Order paths
-        keep calling :meth:`refresh`, which always reads fresh.
+        - A refresh finished in the last ``max_age`` seconds is reused.
+        - An older one (up to ``serve_stale_for`` seconds) is returned at once while a
+          new refresh runs in the background, so the next poll gets fresh numbers.
+          Fills already refresh the book through the event subscriber, so a new trade
+          does not wait for this.
+        - With nothing usable cached, the caller waits for one refresh, shared with
+          anyone else asking at the same moment.
+
+        The positions and funds panels poll every few seconds, and each full refresh
+        reads positions, holdings, funds and orders from the database (0.7-1.3 s on
+        the free instance). Order paths keep calling :meth:`refresh`, which always
+        reads fresh.
         """
         key = _state_key(user_id, broker)
-        running = self._refreshing.get(key)
-        if running is not None and not running.done():
-            return await asyncio.shield(running)
         state = self._states.get(key)
         done_at = self._refreshed_at.get(key)
-        if state is not None and done_at is not None and time.monotonic() - done_at < max_age:
+        age = time.monotonic() - done_at if done_at is not None else None
+        if state is not None and age is not None and age < max_age:
             return state
-        task = asyncio.ensure_future(self.refresh(user_id, broker))
-        self._refreshing[key] = task
-        try:
-            return await asyncio.shield(task)
-        finally:
-            if self._refreshing.get(key) is task and task.done():
-                self._refreshing.pop(key, None)
+        running = self._refreshing.get(key)
+        if running is None or running.done():
+            running = asyncio.ensure_future(self.refresh(user_id, broker))
+            self._refreshing[key] = running
+            running.add_done_callback(lambda t, k=key: self._refreshing.pop(k, None) if self._refreshing.get(k) is t else None)
+        if state is not None and age is not None and age < serve_stale_for:
+            return state
+        return await asyncio.shield(running)
 
     async def refresh(self, user_id: str, broker: str) -> PortfolioState:
         sync_start = time.monotonic()
