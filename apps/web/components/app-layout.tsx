@@ -610,10 +610,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 fontSize: 'var(--text-xxs)', fontWeight: 700, color: 'var(--text-inverse)',
               }}>
-                {user?.email?.[0]?.toUpperCase() || '?'}
+                {(user?.full_name || user?.email)?.[0]?.toUpperCase() || '?'}
               </div>
-              <span className="tm-profile-email" style={{ color: 'var(--text)', fontSize: 12, fontWeight: 600, fontFamily: 'var(--font-sans)' }}>
-                {user?.email?.split('@')[0] || '—'}
+              <span className="tm-profile-email" style={{ color: 'var(--text)', fontSize: 12, fontWeight: 600, fontFamily: 'var(--font-sans)', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {user?.full_name || user?.email?.split('@')[0] || '—'}
               </span>
               <span className={`t-dot ${connected ? 't-dot-green' : 't-dot-red'}`} style={{ width: 4, height: 4 }} />
             </button>
@@ -627,7 +627,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 zIndex: 100, overflow: 'hidden',
               }}>
                 <div style={{ padding: '8px 10px', borderBottom: '1px solid var(--border)' }}>
-                  <div style={{ color: 'var(--text)', fontSize: 13, fontWeight: 600 }}>{user?.email}</div>
+                  <div style={{ color: 'var(--text)', fontSize: 13, fontWeight: 600 }}>{user?.full_name || user?.email}</div>
+                  {user?.full_name && <div style={{ color: 'var(--text-faint)', fontSize: 11, marginTop: 1 }}>{user.email}</div>}
                   <div style={{ color: 'var(--text-faint)', fontSize: 11, marginTop: 1 }}>
                     {isAdmin ? 'Administrator' : 'Trader'}
                   </div>
