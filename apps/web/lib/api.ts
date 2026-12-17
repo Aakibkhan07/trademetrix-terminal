@@ -386,7 +386,23 @@ if (typeof window !== 'undefined') {
 
 const REQUEST_TIMEOUT = 30_000
 
+// Identical GETs that are already on the way share one network call. Several
+// panels poll the same endpoint (positions, orders, quotes), and on the free
+// API each extra call costs a database round trip.
+const _inflightGets = new Map<string, Promise<unknown>>()
+
 async function request<T>(path: string, options: ApiOptions = {}): Promise<T> {
+  const { method = 'GET', signal } = options
+  if (method !== 'GET' || signal || options.body) return _request<T>(path, options)
+  const key = `${path}|${JSON.stringify(options.headers ?? {})}`
+  const pending = _inflightGets.get(key)
+  if (pending) return pending as Promise<T>
+  const p = _request<T>(path, options).finally(() => { _inflightGets.delete(key) })
+  _inflightGets.set(key, p)
+  return p
+}
+
+async function _request<T>(path: string, options: ApiOptions = {}): Promise<T> {
   const { method = 'GET', body, headers = {}, signal } = options
 
   const finalHeaders: Record<string, string> = {
