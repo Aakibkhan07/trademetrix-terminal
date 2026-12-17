@@ -6,6 +6,7 @@ import { useLiveData } from './use-live-data'
 import { WidgetFrame } from './widget-frame'
 import { Table, SectionDivider, SectionLabel } from './table'
 import { fmtInr, fmtNum, type LivePosition } from './types'
+import { symbolName } from '@/lib/symbol-name'
 
 /**
  * Live Positions widget — Live broker / Paper tabs. Both read the canonical
@@ -46,6 +47,15 @@ export function PositionsPanel({ offline, marketClosed }: { offline: boolean; ma
   const totalUnrealised = openPositions.reduce((s, p) => s + (p.unrealised_pnl || 0), 0)
   const totalRealised = positions.reduce((s, p) => s + (p.realised_pnl || 0), 0)
 
+  const openRows = openPositions.map(p => {
+    const q = quotes[p.symbol]
+    const ltp = q?.last_price || 0
+    const chg = q && q.last_price > 0 && q.close > 0 ? ((q.last_price - q.close) / q.close) * 100 : undefined
+    const pnl = ltp > 0 && p.average_buy_price ? (p.quantity * (ltp - p.average_buy_price)) : (p.unrealised_pnl || 0)
+    return { p, ltp, chg, pnl, label: symbolName(p.symbol) }
+  })
+  const closedQty = (p: LivePosition) => p.buy_quantity || p.sell_quantity || 0
+
   const subtitle = `${openPositions.length} open · ${totalUnrealised >= 0 ? '+' : ''}${fmtInr(totalUnrealised)} unreal`
 
   return (
@@ -60,50 +70,93 @@ export function PositionsPanel({ offline, marketClosed }: { offline: boolean; ma
       emptyMessage={isPaper ? 'No paper positions yet' : 'No positions yet'}
       actions={
         <div className="t-seg" style={{ gap: 0 }}>
-          <button type="button" className={`t-seg-btn ${tab === 'live' ? 'active' : ''}`} onClick={() => setTab('live')} style={{ fontSize: 13 }}>Live</button>
-          <button type="button" className={`t-seg-btn ${tab === 'paper' ? 'active' : ''}`} onClick={() => setTab('paper')} style={{ fontSize: 13 }}>Paper</button>
+          <button type="button" className={`t-seg-btn ${tab === 'live' ? 'active' : ''}`} onClick={() => setTab('live')} style={{ fontSize: 13, padding: '4px 12px' }}>Live</button>
+          <button type="button" className={`t-seg-btn ${tab === 'paper' ? 'active' : ''}`} onClick={() => setTab('paper')} style={{ fontSize: 13, padding: '4px 12px' }}>Paper</button>
         </div>
       }
     >
       {openPositions.length > 0 && (
         <SectionLabel label="Open Positions" value={`${totalUnrealised >= 0 ? '+' : ''}${fmtInr(totalUnrealised)}`} up={totalUnrealised >= 0} />
       )}
-      <Table head={['Symbol', 'Qty', 'Buy', 'LTP', 'Chg%', 'Unrealised P&L']}>
-        {openPositions.map(p => {
-          const q = quotes[p.symbol]
-          const ltp = q?.last_price || 0
-          const chg = q && q.last_price > 0 && q.close > 0 ? ((q.last_price - q.close) / q.close) * 100 : undefined
-          const pnl = ltp > 0 && p.average_buy_price ? (p.quantity * (ltp - p.average_buy_price)) : (p.unrealised_pnl || 0)
-          return (
+      {openRows.length > 0 && (
+        <div className="tm-phone-only">
+          {openRows.map(({ p, ltp, chg, pnl, label }) => (
+            <div key={p.symbol} className="tm-pos-card">
+              <div>
+                <div className="tm-pos-name">{label.name}</div>
+                <div className="tm-pos-sub">{[label.detail, `${p.quantity} qty`, `avg ${(p.average_buy_price || 0).toFixed(2)}`].filter(Boolean).join(' · ')}</div>
+              </div>
+              <div>
+                <div className={`tm-pos-pnl ${pnl >= 0 ? 't-up' : 't-down'}`}>{pnl >= 0 ? '+' : ''}{fmtInr(pnl)}</div>
+                <div className="tm-pos-right">
+                  LTP {fmtNum(ltp || undefined)}
+                  {chg !== undefined && <span className={chg >= 0 ? 't-up' : 't-down'}> {chg >= 0 ? '+' : ''}{chg.toFixed(1)}%</span>}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="tm-wide-only">
+        <Table head={['Symbol', 'Qty', 'Buy', 'LTP', 'Chg%', 'Unrealised P&L']}>
+          {openRows.map(({ p, ltp, chg, pnl, label }) => (
             <tr key={p.symbol}>
-              <td style={{ fontWeight: 600, fontSize: 14 }}>{p.symbol?.split(':').pop()}</td>
+              <td style={{ fontWeight: 600, fontSize: 14 }} title={p.symbol}>
+                {label.name}
+                {label.detail && <span className="t-faint" style={{ fontWeight: 500, fontSize: 12 }}> · {label.detail}</span>}
+              </td>
               <td className="t-num">{p.quantity}</td>
               <td className="t-num">{(p.average_buy_price || 0).toFixed(1)}</td>
               <td className="t-num">{fmtNum(ltp || undefined)}</td>
               <td className={`t-num ${chg !== undefined ? (chg >= 0 ? 't-up' : 't-down') : ''}`}>{chg !== undefined ? `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%` : '—'}</td>
               <td className={`t-num ${pnl >= 0 ? 't-up' : 't-down'}`} style={{ fontWeight: 700 }}>{pnl >= 0 ? '+' : ''}{fmtInr(pnl)}</td>
             </tr>
-          )
-        })}
-      </Table>
+          ))}
+        </Table>
+      </div>
 
       {closedPositions.length > 0 && (
         <>
           <SectionDivider />
           <SectionLabel label="Closed Today" value={`${totalRealised >= 0 ? '+' : ''}${fmtInr(totalRealised)}`} up={totalRealised >= 0} />
-          <Table head={['Symbol', 'Qty', 'Avg Buy', 'Avg Sell', 'Realised P&L']}>
-            {closedPositions.map(p => (
-              <tr key={p.symbol}>
-                <td style={{ fontWeight: 600, fontSize: 14 }}>{p.symbol?.split(':').pop()}</td>
-                <td className="t-num">{p.buy_quantity || p.sell_quantity || 0}</td>
-                <td className="t-num">{(p.average_buy_price || 0).toFixed(1)}</td>
-                <td className="t-num">{(p.average_sell_price || 0).toFixed(1)}</td>
-                <td className={`t-num ${(p.realised_pnl || 0) >= 0 ? 't-up' : 't-down'}`} style={{ fontWeight: 700 }}>
-                  {(p.realised_pnl || 0) >= 0 ? '+' : ''}{fmtInr(p.realised_pnl || 0)}
-                </td>
-              </tr>
-            ))}
-          </Table>
+          <div className="tm-phone-only">
+            {closedPositions.map(p => {
+              const label = symbolName(p.symbol)
+              const pnl = p.realised_pnl || 0
+              return (
+                <div key={p.symbol} className="tm-pos-card">
+                  <div>
+                    <div className="tm-pos-name">{label.name}</div>
+                    <div className="tm-pos-sub">
+                      {[label.detail, closedQty(p) ? `${closedQty(p)} qty` : '', `${(p.average_buy_price || 0).toFixed(2)} → ${(p.average_sell_price || 0).toFixed(2)}`].filter(Boolean).join(' · ')}
+                    </div>
+                  </div>
+                  <div className={`tm-pos-pnl ${pnl >= 0 ? 't-up' : 't-down'}`}>{pnl >= 0 ? '+' : ''}{fmtInr(pnl)}</div>
+                </div>
+              )
+            })}
+          </div>
+          <div className="tm-wide-only">
+            <Table head={['Symbol', 'Qty', 'Avg Buy', 'Avg Sell', 'Realised P&L']}>
+              {closedPositions.map(p => {
+                const label = symbolName(p.symbol)
+                return (
+                  <tr key={p.symbol}>
+                    <td style={{ fontWeight: 600, fontSize: 14 }} title={p.symbol}>
+                      {label.name}
+                      {label.detail && <span className="t-faint" style={{ fontWeight: 500, fontSize: 12 }}> · {label.detail}</span>}
+                    </td>
+                    <td className="t-num">{closedQty(p) || '—'}</td>
+                    <td className="t-num">{(p.average_buy_price || 0).toFixed(1)}</td>
+                    <td className="t-num">{(p.average_sell_price || 0).toFixed(1)}</td>
+                    <td className={`t-num ${(p.realised_pnl || 0) >= 0 ? 't-up' : 't-down'}`} style={{ fontWeight: 700 }}>
+                      {(p.realised_pnl || 0) >= 0 ? '+' : ''}{fmtInr(p.realised_pnl || 0)}
+                    </td>
+                  </tr>
+                )
+              })}
+            </Table>
+          </div>
         </>
       )}
     </WidgetFrame>
