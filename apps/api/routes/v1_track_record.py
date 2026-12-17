@@ -43,7 +43,7 @@ async def get_track_record(current_user: UserProfile = Depends(get_current_user)
     try:
         res = await async_supabase(
             lambda: sb.table("orders")
-            .select("symbol,side,quantity,filled_quantity,average_price,reason,created_at")
+            .select("symbol,side,quantity,filled_quantity,average_price,reason,source,created_at")
             .eq("user_id", current_user.id).eq("source", "strategy").eq("status", "FILLED")
             .order("created_at").limit(5000).execute()
         )

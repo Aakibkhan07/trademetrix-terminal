@@ -48,6 +48,8 @@ def _is_index_symbol(symbol: str) -> bool:
 
 
 EXIT_SOURCES = frozenset({"bracket_sl", "bracket_target", "exit_sl", "exit_target", "squareoff"})
+#: sources whose orders manage their own exits, so they get no automatic bracket
+SELF_MANAGED_SOURCES = frozenset({"strategy"})
 #: how many times a bracket is re-armed after its exit order is rejected before giving up
 MAX_EXIT_RETRIES = 3
 
@@ -1068,6 +1070,12 @@ class OrderManager:
         """
         try:
             if order.source in EXIT_SOURCES or order.relation_type != OrderRelationType.NONE:
+                return
+            if order.source in SELF_MANAGED_SOURCES:
+                # A managed strategy runs its own stop-loss, target and trailing stop. A second
+                # bracket here closed the position first (at -10% / 1:2), the strategy still
+                # thought it was open and sold again later, and the exit was not tagged with
+                # the strategy, so its track record never saw the trade close.
                 return
             entry = order.average_price or order.price
             if entry <= 0 or order.quantity <= 0:

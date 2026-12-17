@@ -502,6 +502,21 @@ export interface TrackRecordStrategy {
     unseen: { trades: number | null; win_rate: number | null; return_pct: number | null; profit_factor: number | null; max_drawdown_pct: number | null }
   }
   paper: { trades: number; win_rate: number | null; net_pnl: number | null; best: number | null; worst: number | null }
+  /** How the strategy decides to buy, in plain words. */
+  rule?: string
+  /** Its latest closed paper trades, newest first. */
+  recent_trades?: TrackRecordTrade[]
+}
+
+export interface TrackRecordTrade {
+  symbol: string
+  quantity: number
+  opened_at: string | null
+  closed_at: string | null
+  entry_price: number
+  exit_price: number
+  pnl: number
+  exit_reason: string
 }
 
 export interface TrackRecordResponse {
