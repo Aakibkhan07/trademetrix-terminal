@@ -10,7 +10,15 @@ interface Props {
   pollMs?: number;
 }
 
-type Health = "live" | "reconnect" | "off";
+type Health = "checking" | "live" | "reconnect" | "off";
+
+/** A session counts as live only while its token is valid and not past its expiry. */
+function isLive(c: BrokerCred, now: number): boolean {
+  if (!c.token_expires_at) return false;
+  if (c.token_status && c.token_status !== "valid") return false;
+  const exp = Date.parse(c.token_expires_at);
+  return Number.isNaN(exp) || exp > now;
+}
 
 export default function BrokerStatusWidget({ href = "/brokers", pollMs = 60000 }: Props) {
   const [creds, setCreds] = useState<BrokerCred[]>([]);
@@ -31,9 +39,12 @@ export default function BrokerStatusWidget({ href = "/brokers", pollMs = 60000 }
   }, [pollMs]);
 
   const linked = creds.filter(c => c.is_active);
-  const live = linked.filter(c => c.token_expires_at);
-  const health: Health =
-    live.length > 0 ? "live" : linked.length > 0 ? "reconnect" : "off";
+  const now = Date.now();
+  const live = linked.filter(c => isLive(c, now));
+  // Until the first answer arrives we don't know, so say so instead of "Link broker".
+  const health: Health = loading
+    ? "checking"
+    : live.length > 0 ? "live" : linked.length > 0 ? "reconnect" : "off";
 
   const color =
     health === "live" ? "var(--cyan)" : health === "reconnect" ? "var(--amber)" : "var(--text-faint)";
@@ -42,6 +53,8 @@ export default function BrokerStatusWidget({ href = "/brokers", pollMs = 60000 }
       ? `${live.length} broker${live.length > 1 ? "s" : ""} live`
       : health === "reconnect"
       ? "Reconnect broker"
+      : health === "checking"
+      ? "Checking broker…"
       : "Link broker";
 
   return (

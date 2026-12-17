@@ -58,7 +58,7 @@ export default function PortfolioPage() {
   const { ticks, subscribe } = useMarketData()
   const openQuickOrder = useUIStore(s => s.openQuickOrder)
   const { data: ordersData } = useOrders()
-  const { data: credsData } = useBrokerCredentials()
+  const { data: credsData, isLoading: credsLoading, isError: credsError } = useBrokerCredentials()
   const [watchItems, setWatchItems] = useState<WatchItem[]>([])
   const [customItems, setCustomItems] = useState<WatchItem[]>([])
   const [now, setNow] = useState<Date | null>(null)
@@ -215,7 +215,14 @@ export default function PortfolioPage() {
           <div className="t-panel">
             <div className="t-panel-body">
               <div className="t-faint" style={{ fontSize: 12, fontWeight: 700, letterSpacing: '.1em', marginBottom: 8 }}>BROKER STATUS</div>
-              {credentials.length === 0 ? (
+              {credsLoading ? (
+                <div className="t-faint" style={{ fontSize: 14 }}>Checking broker…</div>
+              ) : credsError ? (
+                <div className="t-faint" style={{ fontSize: 14 }}>
+                  Couldn’t load broker status.{' '}
+                  <Link href="/brokers" style={{ color: 'var(--cyan)' }}>Open Brokers</Link>
+                </div>
+              ) : credentials.length === 0 ? (
                 <div className="t-faint" style={{ fontSize: 14 }}>
                   No broker connected.{' '}
                   <Link href="/brokers" style={{ color: 'var(--cyan)' }}>Connect one</Link>
@@ -223,7 +230,7 @@ export default function PortfolioPage() {
               ) : credentials.map(c => {
                 const exp = c.token_expires_at ? new Date(c.token_expires_at) : null
                 const daysLeft = exp ? Math.ceil((exp.getTime() - Date.now()) / 86400000) : null
-                const tokenOk = c.token_status === 'valid'
+                const tokenOk = c.token_status === 'valid' && (!exp || exp.getTime() > Date.now())
                 return (
                   <div key={c.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 0', borderBottom: '1px solid rgba(255,255,255,.03)' }}>
                     <div>
@@ -241,6 +248,9 @@ export default function PortfolioPage() {
                       <div className="t-faint" style={{ fontSize: 12, marginTop: 2 }}>
                         {exp ? `expires ${exp.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}${daysLeft !== null ? ` · ${daysLeft}d` : ''}` : 'no session'}
                       </div>
+                      {!tokenOk && (
+                        <Link href="/brokers" style={{ color: 'var(--cyan)', fontSize: 12 }}>Re-auth</Link>
+                      )}
                     </div>
                   </div>
                 )
