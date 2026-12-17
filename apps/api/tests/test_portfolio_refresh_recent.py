@@ -40,8 +40,30 @@ async def test_recent_refresh_is_reused(manager):
 
 
 async def test_old_refresh_is_redone(manager):
+    # served stale, refreshed in the background
     pm, calls = manager
     await pm.refresh_recent("u1", "paper")
     pm._refreshed_at["u1:paper"] -= 10
     await pm.refresh_recent("u1", "paper")
+    await asyncio.sleep(0.1)
     assert calls["n"] == 2
+
+
+async def test_stale_state_returned_at_once_and_refreshed_in_background(manager):
+    pm, calls = manager
+    first = await pm.refresh_recent("u1", "paper")
+    pm._refreshed_at["u1:paper"] -= 10
+    again = await pm.refresh_recent("u1", "paper")
+    assert again is first  # served without waiting
+    await asyncio.sleep(0.1)
+    assert calls["n"] == 2  # background refresh ran
+    assert pm._refreshing.get("u1:paper") is None
+
+
+async def test_very_old_state_waits_for_refresh(manager):
+    pm, calls = manager
+    await pm.refresh_recent("u1", "paper")
+    pm._refreshed_at["u1:paper"] -= 120
+    await pm.refresh_recent("u1", "paper")
+    assert calls["n"] == 2
+    assert pm._refreshing.get("u1:paper") is None
