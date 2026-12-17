@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
@@ -20,6 +21,7 @@ class AnalyticsService:
 
     def __init__(self) -> None:
         self._fallback_events: list[dict] = []
+        self._pending_tasks: set[asyncio.Task] = set()
         self._fallback_feedback: list[dict] = []
 
     # ── ingest ────────────────────────────────────────────────────────────
@@ -44,20 +46,38 @@ class AnalyticsService:
         return {"ok": True, "event": event_name}
 
     async def track_batch(self, events: list[dict]) -> dict:
-        accepted = 0
+        """Store a client batch with one insert, after the response has gone.
+
+        Each event used to be its own insert, one database round trip apiece, and the
+        browser waited for all of them: a batch of ten took over a second on every page,
+        sent every few seconds. The rows now go in one insert in the background.
+        """
+        now = datetime.now(timezone.utc).isoformat()
+        rows = []
         for e in events:
             name = (e.get("event") or e.get("type") or "").strip()
             if not name:
                 continue
-            await self._insert(
-                name,
-                e.get("properties") or {},
-                e.get("session_id") or "",
-                e.get("user_id") or None,
-                e.get("timestamp") or None,
-            )
-            accepted += 1
-        return {"ok": True, "accepted": accepted}
+            rows.append({
+                "event": name,
+                "properties": e.get("properties") or {},
+                "session_id": e.get("session_id") or "",
+                "user_id": e.get("user_id") or None,
+                "created_at": e.get("timestamp") or now,
+            })
+        if rows:
+            task = asyncio.create_task(self._insert_rows(rows))
+            self._pending_tasks.add(task)
+            task.add_done_callback(self._pending_tasks.discard)
+        return {"ok": True, "accepted": len(rows)}
+
+    async def _insert_rows(self, rows: list[dict]) -> None:
+        try:
+            supabase = get_supabase()
+            await async_supabase(lambda: supabase.table("analytics_events").insert(rows).execute())
+        except Exception as e:  # noqa: BLE001 - analytics must never break a request
+            logger.debug("analytics batch insert fallback (memory): %s", e)
+            self._fallback_events.extend(rows)
 
     async def record_server_event(
         self, user_id: str, event: str, properties: dict | None = None

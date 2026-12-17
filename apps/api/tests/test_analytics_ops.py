@@ -18,9 +18,10 @@ class FakeTable:
         self._sorted = False
 
     def insert(self, row):
-        row = dict(row)
-        row.setdefault("id", len(self._store) + 1)
-        self._store.append(row)
+        for r in (row if isinstance(row, list) else [row]):
+            r = dict(r)
+            r.setdefault("id", len(self._store) + 1)
+            self._store.append(r)
         return self
 
     def select(self, *cols):
@@ -92,6 +93,9 @@ async def test_track_batch_rejects_empty(monkeypatch):
         {"event": "", "session_id": "s1"},
     ])
     assert res["accepted"] == 2
+    # Stored with one insert after the response; wait for it.
+    import asyncio
+    await asyncio.gather(*list(svc._pending_tasks))
     assert len(events) == 2
 
 

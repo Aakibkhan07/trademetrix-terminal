@@ -19,7 +19,7 @@ const CONFIG = {
   enabled: process.env.NEXT_PUBLIC_ANALYTICS_ENABLED !== 'false',
   sample: parseFloat(process.env.NEXT_PUBLIC_ANALYTICS_SAMPLE || '1'),
   excludePaths: ['/auth', '/admin'],
-  batchEveryMs: 5000,
+  batchEveryMs: 30000,
   maxBatchSize: 25,
 }
 

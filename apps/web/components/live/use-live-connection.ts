@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '@/lib/api'
 import { useEvents, type ExecutionEventData } from '@/lib/use-events'
 import { usePolling } from '@/lib/use-polling'
+import { marketOpen } from '@/lib/feed-state'
 import type { MarketStatus } from './types'
 
 export type LiveEventCallback = (event: ExecutionEventData) => void
@@ -55,6 +56,8 @@ export function useLiveConnection(refreshMs = 60_000) {
     subscribe,
     market,
     marketLoading,
-    isMarketOpen: !!market?.is_open,
+    // Until the server answers, go by the IST clock so the page never
+    // flashes "MARKET CLOSED" during trading hours.
+    isMarketOpen: market ? !!market.is_open : marketOpen(),
   }
 }
