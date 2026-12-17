@@ -10,9 +10,32 @@ from typing import Optional
 from core.models import Candle
 from market.instrument_service import instrument_service
 from strategies.base import SignalResult
-from strategies.buyer_base import BuyerBase, Phase, candle_ist_time
+from strategies.buyer_base import IST, BuyerBase, Phase, candle_ist_time
 
 logger = logging.getLogger(__name__)
+
+
+def candle_ist_date(candle: Candle):
+    ts = candle.timestamp
+    return (ts.astimezone(IST) if ts.tzinfo else ts).date()
+
+
+def opening_range_from_history(rows: list[dict], day, or_start, or_end) -> tuple[float, float]:
+    """High and low of the candles that start in [or_start, or_end) IST on ``day``."""
+    from datetime import datetime
+
+    high, low = 0.0, float("inf")
+    for r in rows or []:
+        try:
+            ts = datetime.fromisoformat(str(r["timestamp"]).replace("Z", "+00:00"))
+        except (KeyError, ValueError):
+            continue
+        ts = ts.astimezone(IST) if ts.tzinfo else ts
+        if ts.date() != day or not (or_start <= ts.time() < or_end):
+            continue
+        high = max(high, float(r.get("high") or 0))
+        low = min(low, float(r.get("low") or float("inf")))
+    return high, low
 
 
 class MomentumBreakoutBuyer(BuyerBase):
@@ -26,6 +49,8 @@ class MomentumBreakoutBuyer(BuyerBase):
         if t >= self.bc.square_off:
             return await self._handle_signal("square_off")
         if self.phase == Phase.BUILDING_OR:
+            if t >= self.bc.or_end and (self.or_high <= 0 or self.or_low == float("inf")):
+                await self._recover_or(candle)
             self._build_or(candle, t)
         elif self.phase == Phase.ARMED and t < self.bc.last_entry:
             await self._check_entry(candle)
@@ -45,6 +70,40 @@ class MomentumBreakoutBuyer(BuyerBase):
         return None
 
     # ---------- OR build ----------
+
+    async def _recover_or(self, candle: Candle) -> None:
+        """Rebuild today's opening range from the index's 5-minute history.
+
+        A restart while the 09:15 candle is still forming loses that candle, and with it
+        the opening range, so the strategy would sit out the whole day. The range is a
+        fact of the market, not of this process, so it is read back from history.
+        Live only: a backtest feeds every candle from the start of the day.
+        """
+        if self.bc.backtest_mode:
+            return
+        from datetime import datetime
+
+        day = candle_ist_date(candle)
+        if day != datetime.now(IST).date():
+            return  # only today's live session can be read back this way
+        try:
+            from market.historical import historical_engine
+
+            rows = await historical_engine.get_historical(
+                self.bc.index, "BSE" if self.bc.index == "SENSEX" else "NSE",
+                interval="5m", days=1, user_id=self.bc.user_id or None,
+            )
+        except Exception as e:  # noqa: BLE001 - without history the old behaviour stands
+            logger.warning("%s: could not read history to rebuild the opening range: %s",
+                           self.bc.strategy_id or self.name, e)
+            return
+        high, low = opening_range_from_history(
+            rows, day, self.bc.or_start, self.bc.or_end,
+        )
+        if high > 0 and low != float("inf"):
+            self.or_high, self.or_low = high, low
+            logger.info("%s: opening range rebuilt from history: high=%.2f low=%.2f",
+                        self.bc.strategy_id or self.name, high, low)
 
     def _build_or(self, bar: Candle, t) -> None:
         if t < self.bc.or_end:
