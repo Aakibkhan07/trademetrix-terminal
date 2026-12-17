@@ -17,7 +17,6 @@ import { WidgetFrame } from '@/components/live/widget-frame'
 import { KpiCard } from '@/components/ui/kpi-card'
 import { Dot } from '@/components/ui/badge'
 import Chart from '@/components/chart'
-import Logo from '@/components/logo'
 import { fmtInr, type LivePosition } from '@/components/live/types'
 
 type PrimaryTab = 'positions' | 'orders' | 'portfolio'
@@ -78,23 +77,7 @@ export default function LivePage() {
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <header className="tm-live-header" style={{
-        height: 48, display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        padding: '0 16px', borderBottom: '1px solid var(--border)', flexShrink: 0,
-      }}>
-        <Link href="/live" style={{ display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none', fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 700 }}>
-          <Logo size={18} />
-          <span style={{ background: 'var(--gradient-primary)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>TradeMetrix</span>
-          <span className="t-badge t-badge-cyan" style={{ fontSize: 10, marginLeft: 3 }}>LIVE</span>
-        </Link>
-        <nav style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: 13, fontWeight: 600 }}>
-          <Chip label="Market" ok={conn.isMarketOpen} text={conn.isMarketOpen ? 'OPEN' : 'CLOSED'} />
-          <Chip label="Stream" ok={conn.sseConnected} text={conn.sseConnected ? 'live' : 'reconnecting'} />
-          <Chip label="Online" ok={!conn.isOffline} text={conn.isOffline ? 'offline' : 'online'} />
-          <span className="t-faint" style={{ fontSize: 12 }}>{user?.full_name || user?.email || ''}</span>
-        </nav>
-      </header>
-
+      {/* The app shell already shows the logo, the user and the feed state, so this page has no header of its own. */}
       <div style={{ flex: 1, maxWidth: 1440, width: '100%', margin: '0 auto', padding: '12px 16px 32px', display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
           <div>
@@ -168,15 +151,6 @@ export default function LivePage() {
   )
 }
 
-function Chip({ label, ok, text }: { label: string; ok: boolean; text: string }) {
-  return (
-    <span className="t-badge" style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-      <Dot variant={ok ? 'green' : 'amber'} pulse={ok} />
-      <span className="t-faint" style={{ fontWeight: 500 }}>{label}</span>
-      {text}
-    </span>
-  )
-}
 
 interface PaperAccount {
   current_equity: number
