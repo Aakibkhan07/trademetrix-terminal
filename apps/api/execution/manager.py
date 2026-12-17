@@ -488,7 +488,31 @@ latency_ms=elapsed_ms,
             logger.error("All retry attempts failed for %s: %s", request_id, e)
             return OrderResult(success=False, message=str(e))
 
+    @staticmethod
+    def _fill_option_fields(req: ExecutionRequest) -> None:
+        """Fill strike, expiry and CE/PE from the Fyers symbol when an option order lacks them.
+
+        The orders table requires all three for OPT rows, and strategies send only the
+        symbol, so every strategy option order was rejected at insert (Dec 17).
+        """
+        if (req.instrument_type or "").upper() != "OPT":
+            return
+        if req.strike_price and req.expiry_date and req.option_type:
+            return
+        from market.fyers_symbols import parse_option_symbol
+
+        parts = parse_option_symbol(req.symbol)
+        if not parts:
+            return
+        if not req.strike_price:
+            req.strike_price = parts["strike"]
+        if not req.expiry_date:
+            req.expiry_date = parts["expiry"].isoformat()
+        if not req.option_type:
+            req.option_type = parts["option_type"]
+
     def _build_normalized_order(self, req: ExecutionRequest) -> NormalizedOrder | None:
+        self._fill_option_fields(req)
         try:
             return NormalizedOrder(
                 symbol=req.symbol,
