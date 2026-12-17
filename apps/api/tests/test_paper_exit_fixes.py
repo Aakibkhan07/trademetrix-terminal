@@ -313,3 +313,12 @@ def test_auto_bracket_target_is_one_to_two():
     from oms import manager as m
 
     assert m.SL_PCT_DEFAULT * m.RR_TARGET_DEFAULT == pytest.approx(0.20)
+
+
+@pytest.mark.asyncio
+async def test_strategy_entry_gets_no_second_bracket(mgr):
+    """A managed strategy runs its own stop, target and trailing stop."""
+    order = _order("strat1", "BUY", 400)
+    order.source = "strategy"
+    await mgr._attach_auto_bracket(order)
+    assert _active(mgr) == []

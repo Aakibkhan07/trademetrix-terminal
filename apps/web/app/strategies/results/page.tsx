@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { api, friendlyApiError, type TrackRecordStrategy } from '@/lib/api'
+import { api, friendlyApiError, type TrackRecordStrategy, type TrackRecordTrade } from '@/lib/api'
+import { symbolName } from '@/lib/symbol-name'
 import { fmtInr } from '@/components/live/types'
 
 function pct(v: number | null | undefined, digits = 1) {
@@ -19,6 +20,32 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: 'up
     <div style={{ minWidth: 0 }}>
       <div className="t-faint" style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.04em', textTransform: 'uppercase' }}>{label}</div>
       <div className={tone === 'up' ? 't-up' : tone === 'down' ? 't-down' : ''} style={{ fontSize: 17, fontWeight: 700, fontFamily: 'var(--font-mono)' }}>{value}</div>
+    </div>
+  )
+}
+
+function istTime(iso: string | null) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  return d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
+function TradeRow({ t, why }: { t: TrackRecordTrade; why: string }) {
+  return (
+    <div style={{ borderTop: '1px solid var(--border)', padding: '8px 0', display: 'grid', gap: 3 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+        <span style={{ fontSize: 13, fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{symbolName(t.symbol).name} <span className="t-faint" style={{ fontWeight: 400 }}>{symbolName(t.symbol).detail}</span></span>
+        <span className={t.pnl >= 0 ? 't-up' : 't-down'} style={{ fontSize: 13, fontWeight: 700, fontFamily: 'var(--font-mono)' }}>
+          {t.pnl >= 0 ? '+' : ''}{fmtInr(t.pnl)}
+        </span>
+      </div>
+      <div className="t-faint" style={{ fontSize: 12 }}>
+        {istTime(t.opened_at)} → {istTime(t.closed_at)} · {t.quantity} qty · ₹{t.entry_price} → ₹{t.exit_price}
+      </div>
+      <div style={{ fontSize: 12, color: 'var(--text-sub)' }}>
+        <b>Why in:</b> {why} <b>Why out:</b> {t.exit_reason}.
+      </div>
     </div>
   )
 }
@@ -73,6 +100,19 @@ function StrategyCard({ s }: { s: TrackRecordStrategy }) {
           <div className="t-faint" style={{ fontSize: 13 }}>Running. No closed trade yet.</div>
         )}
       </div>
+
+      {s.rule && <div style={{ fontSize: 12, color: 'var(--text-sub)' }}><b>How it trades:</b> {s.rule}</div>}
+
+      {(s.recent_trades?.length ?? 0) > 0 && (
+        <details>
+          <summary style={{ cursor: 'pointer', fontSize: 12, fontWeight: 700, color: 'var(--text-sub)' }}>
+            Latest paper trades ({s.recent_trades!.length})
+          </summary>
+          <div style={{ marginTop: 6 }}>
+            {s.recent_trades!.map((t, i) => <TradeRow key={`${t.closed_at}-${i}`} t={t} why={s.rule || 'Its rule fired.'} />)}
+          </div>
+        </details>
+      )}
     </div>
   )
 }

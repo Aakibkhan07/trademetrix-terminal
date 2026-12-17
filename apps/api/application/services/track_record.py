@@ -37,6 +37,113 @@ SIGNAL_NAMES = {
 }
 
 
+#: How each strategy decides to buy, in plain words. Shown next to every trade as its "why".
+BASE_RULES = {
+    "momentum_breakout_buyer": "Buys when the index breaks out of its opening range with momentum.",
+    "trend_rider_buyer": "Buys in the direction of the 15-minute trend once a pullback resumes.",
+    "long_straddle": "Buys a call and a put together, to profit from a big move either way.",
+    "hero_zero": "Buys a cheap expiry-day option for a sharp late move.",
+}
+SIGNAL_RULES = {
+    "smc_sniper": "Buys after a break of market structure into an order block.",
+    "rsi_mean_reversion": "Buys when RSI turns back from an overstretched level.",
+    "trend_rider": "Buys when the fast average crosses the slow one in the trend's direction.",
+    "arbitrage_hunter": "Buys when price snaps back from a stretched gap to its average.",
+    "macd_cross": "Buys when MACD crosses its signal line.",
+    "bollinger_bandit": "Buys when price closes back inside the Bollinger band.",
+    "vwap_band": "Buys when price reclaims VWAP from outside its band.",
+    "orb_pro": "Buys when price breaks the opening range with volume.",
+}
+EXIT_WORDS = {
+    "sl": "Stop-loss hit",
+    "stop_loss": "Stop-loss hit",
+    "target": "Target hit",
+    "tp": "Target hit",
+    "trail": "Trailing stop",
+    "trailing": "Trailing stop",
+    "trail_stop": "Trailing stop",
+    "square_off": "Closed at 3:20 PM",
+    "squareoff": "Closed at 3:20 PM",
+    "time": "Time exit",
+    "time_stop": "Time exit",
+    "kill_switch": "Stopped by kill switch",
+    "expiry": "Settled at expiry",
+}
+
+
+def rule_text(cfg: dict) -> str:
+    key = cfg.get("strategy_key", "")
+    if key == "signal_option_buyer":
+        return SIGNAL_RULES.get(cfg.get("signal_key", ""), "Buys an option when its signal fires.")
+    return BASE_RULES.get(key, "Buys an option when its rule fires.")
+
+
+def exit_text(reason: str, source: str = "") -> str:
+    """Why a position was closed, in plain words, from the closing order's tag or source."""
+    src = (source or "").lower()
+    if src == "expiry_settlement":
+        return EXIT_WORDS["expiry"]
+    if src in ("bracket_sl", "exit_sl"):
+        return EXIT_WORDS["sl"]
+    if src in ("bracket_target", "exit_target"):
+        return EXIT_WORDS["target"]
+    if src in ("squareoff", "square_off"):
+        return EXIT_WORDS["square_off"]
+    tail = (reason or "").rsplit("exit:", 1)[-1].strip().lower() if "exit:" in (reason or "") else ""
+    if tail in EXIT_WORDS:
+        return EXIT_WORDS[tail]
+    for key, words in EXIT_WORDS.items():
+        if tail.startswith(key):
+            return words
+    return tail.replace("_", " ").capitalize() if tail else "Exit"
+
+
+def trade_log(orders: list[dict], limit: int = 10) -> list[dict[str, Any]]:
+    """Closed round trips with times, prices and why each closed, newest first."""
+    lots: dict[str, deque[dict]] = defaultdict(deque)
+    closed: list[dict[str, Any]] = []
+    for o in orders:
+        qty = int(o.get("filled_quantity") or o.get("quantity") or 0)
+        price = float(o.get("average_price") or 0)
+        if qty <= 0 or price <= 0:
+            continue
+        sym = o.get("symbol", "")
+        sign = 1 if str(o.get("side", "")).upper() == "BUY" else -1
+        book = lots[sym]
+        remaining = qty
+        pnl = 0.0
+        matched = 0
+        cost = 0.0
+        opened_at = None
+        while remaining and book and (book[0]["qty"] > 0) != (sign > 0):
+            lot = book[0]
+            take = min(remaining, abs(lot["qty"]))
+            pnl += take * (price - lot["price"]) * (1 if lot["qty"] > 0 else -1)
+            cost += take * lot["price"]
+            opened_at = opened_at or lot["at"]
+            matched += take
+            remaining -= take
+            left = abs(lot["qty"]) - take
+            if left:
+                lot["qty"] = left if lot["qty"] > 0 else -left
+            else:
+                book.popleft()
+        if matched:
+            closed.append({
+                "symbol": sym,
+                "quantity": matched,
+                "opened_at": opened_at,
+                "closed_at": o.get("created_at"),
+                "entry_price": round(cost / matched, 2),
+                "exit_price": round(price, 2),
+                "pnl": round(pnl, 2),
+                "exit_reason": exit_text(o.get("reason") or "", o.get("source") or ""),
+            })
+        if remaining:
+            book.append({"qty": sign * remaining, "price": price, "at": o.get("created_at")})
+    return list(reversed(closed))[:limit]
+
+
 def display_name(strategy_id: str, cfg: dict) -> str:
     key = cfg.get("strategy_key", "")
     base = BASE_NAMES.get(key, key.replace("_", " ").title())
@@ -146,6 +253,8 @@ def build_track_record(configs: dict[str, dict], research_rows: list[dict], orde
             "trailing_stop": bool(cfg.get("trail_giveback_pct")),
             "backtest": backtest,
             "paper": paper_summary(round_trips(sorted(by_strategy.get(sid, []), key=lambda o: o.get("created_at") or ""))),
+            "rule": rule_text(cfg),
+            "recent_trades": trade_log(sorted(by_strategy.get(sid, []), key=lambda o: o.get("created_at") or "")),
         })
 
     def _rank(item: dict) -> tuple:
