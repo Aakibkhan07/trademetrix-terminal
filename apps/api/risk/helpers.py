@@ -211,3 +211,42 @@ async def get_active_broker(user_id: str, *, role: str = EXECUTION) -> str | Non
     except Exception as e:
         logger.warning("Active broker lookup failed for user=%s: %s", user_id, e)
         return None
+
+
+async def open_quantity(user_id: str, symbol: str, broker: str | None = None) -> int:
+    """Net filled quantity the user holds in ``symbol`` (buys minus sells), across days.
+
+    Used to tell an order that closes or reduces a position from one that opens risk.
+    """
+    try:
+        supabase = get_supabase()
+        query = (
+            supabase.table("orders")
+            .select("side, quantity, filled_quantity")
+            .eq("user_id", user_id)
+            .eq("symbol", symbol)
+            .eq("status", "FILLED")
+        )
+        if broker:
+            query = query.eq("broker", broker)
+        rows = await async_safe_execute(query) or []
+    except Exception as e:  # noqa: BLE001 - an unknown position is treated as no position
+        logger.warning("Open quantity lookup failed for user=%s symbol=%s: %s", user_id, symbol, e)
+        return 0
+    net = 0
+    for r in rows:
+        qty = int(r.get("filled_quantity") or r.get("quantity") or 0)
+        net += qty if str(r.get("side", "")).upper() == "BUY" else -qty
+    return net
+
+
+def reduces_position(side: str, quantity: int, open_qty: int) -> bool:
+    """True when an order only closes or shrinks an existing position."""
+    if quantity <= 0:
+        return False
+    side = side.upper()
+    if side == "SELL":
+        return open_qty > 0 and quantity <= open_qty
+    if side == "BUY":
+        return open_qty < 0 and quantity <= -open_qty
+    return False

@@ -6,7 +6,7 @@ from core.db import get_supabase
 from core.safe_query import async_safe_single
 from execution.event_bus import execution_event_bus, ExecutionEvent
 from execution.models import ExecutionRequest
-from risk.models import RiskConfig, RiskDecision, RiskEvalResult, RiskRuleResult
+from risk.models import RiskConfig, RiskDecision, RiskEvalResult, RiskRuleResult, RiskRuleType
 from risk.rules import (
     BrokerOfflineRule,
     DailyLossLimitRule,
@@ -60,6 +60,28 @@ RISK_RULES: list[RiskRule] = [
 ]
 
 
+#: Rules that limit new risk. An order that only closes or reduces an open position
+#: is not held back by them: a stop-loss, target or square-off rejected because the
+#: day's loss limit was reached would leave the position open and the loss growing
+#: (Dec 17: a 1000-qty SENSEX option's stop was rejected four times this way).
+EXIT_EXEMPT_RULES: frozenset[RiskRuleType] = frozenset({
+    RiskRuleType.KILL_SWITCH,
+    RiskRuleType.EMERGENCY_STOP,
+    RiskRuleType.TRADING_WINDOW,
+    RiskRuleType.TRADE_COOLDOWN,
+    RiskRuleType.DAILY_LOSS_LIMIT,
+    RiskRuleType.DAILY_PROFIT_TARGET,
+    RiskRuleType.MAX_TRADES_PER_DAY,
+    RiskRuleType.MAX_OPEN_POSITIONS,
+    RiskRuleType.MAX_QUANTITY,
+    RiskRuleType.MAX_EXPOSURE,
+    RiskRuleType.MAX_SYMBOL_EXPOSURE,
+    RiskRuleType.MAX_CAPITAL,
+    RiskRuleType.MAX_DRAWDOWN,
+    RiskRuleType.MAX_ORDERS_PER_MINUTE,
+})
+
+
 class RiskManager:
     def __init__(self):
         self._initialized = False
@@ -83,9 +105,23 @@ class RiskManager:
         warnings: list[str] = []
 
         rules = [type(r)() for r in RISK_RULES] if dry_run else RISK_RULES
+        is_exit: bool | None = None
         for rule in rules:
             try:
                 result = await rule.evaluate(req, config)
+                if result.decision == RiskDecision.REJECTED and rule.rule_type in EXIT_EXEMPT_RULES:
+                    if is_exit is None:
+                        is_exit = await self._is_position_reducing(req)
+                    if is_exit:
+                        logger.info(
+                            "Risk rule %s waived for exit order user=%s symbol=%s side=%s qty=%s (%s)",
+                            rule.rule_type, req.user_id, req.symbol, req.side, req.quantity, result.reason,
+                        )
+                        result = RiskRuleResult(
+                            rule=rule.rule_type, decision=RiskDecision.APPROVED,
+                            reason=f"Exit order allowed: {result.reason}",
+                            latency_ms=result.latency_ms,
+                        )
                 results.append(result)
                 if result.decision == RiskDecision.REJECTED:
                     final_decision = RiskDecision.REJECTED
@@ -113,6 +149,12 @@ class RiskManager:
             warnings=warnings,
             message=self._build_message(final_decision, results),
         )
+
+    async def _is_position_reducing(self, req: ExecutionRequest) -> bool:
+        from risk.helpers import open_quantity, reduces_position
+
+        held = await open_quantity(req.user_id, req.symbol, broker=req.broker or None)
+        return reduces_position(req.side, req.quantity, held)
 
     async def _load_config(self, user_id: str) -> RiskConfig:
         cached = self._config_cache.get(user_id)
