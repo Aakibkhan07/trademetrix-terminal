@@ -267,7 +267,7 @@ class EngineService:
             # Paper funds come from the paper book, not the run's (price) broker.
             broker = "paper"
             try:
-                await portfolio_manager.refresh(user_id, broker)
+                await portfolio_manager.refresh_recent(user_id, broker)
                 funds = await portfolio_manager.get_margin(user_id, broker)
                 return funds.model_dump()
             except Exception:
