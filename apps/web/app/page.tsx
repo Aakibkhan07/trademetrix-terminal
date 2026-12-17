@@ -75,8 +75,8 @@ export default function LandingPage() {
           </h1>
 
           <p style={{ fontSize: 17, lineHeight: 1.6, color: 'var(--text-sub)', maxWidth: 500, margin: '0 auto 24px' }}>
-            Automated trading strategies, real-time market data, AI-powered analytics,
-            and risk management — all in one place. Connect your broker and start trading.
+            Ready-made Nifty and Sensex option strategies, live market prices, automatic stop-loss
+            and target, and risk controls in one place. Start in paper mode on live prices.
           </p>
 
           <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
@@ -116,10 +116,10 @@ export default function LandingPage() {
             { title: '10+ Brokers', desc: 'Fyers, Zerodha, Angel One, Dhan, Upstox, 5Paisa & more', icon: (
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a4 4 0 0 1 8 0v2"/><path d="M12 11v4"/><path d="M9 15h6"/></svg>
             )},
-            { title: '10 Strategies', desc: 'Trend Rider, MACD Cross, VWAP Band, ORB Pro & more', icon: (
+            { title: '14 Strategies', desc: 'Trend Rider, ORB, VWAP, straddles & more, each with its paper track record', icon: (
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>
             )},
-            { title: 'AI Trading Desk', desc: 'Gemini-powered analysis and trade suggestions', icon: (
+            { title: 'AI Trading Desk', desc: 'AI market analysis and trade ideas, explained in plain words', icon: (
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M12 2l2.4 7.2H22l-6.2 4.5 2.4 7.2L12 16.4 5.8 20.9 8.2 13.7 2 9.2h7.6z"/></svg>
             )},
             { title: 'Risk Controls', desc: 'Kill switch, daily loss limits, drawdown protection', icon: (
@@ -143,9 +143,9 @@ export default function LandingPage() {
         </div>
 
         <div style={{ marginTop: 24, display: 'flex', gap: 20, flexWrap: 'wrap', justifyContent: 'center', fontFamily: 'var(--font-mono)', fontSize: 12 }}>
-          <span style={{ color: 'var(--text-faint)' }}><span style={{ color: 'var(--text)', fontWeight: 700 }}>1060+</span> tests passing</span>
+          <span style={{ color: 'var(--text-faint)' }}><span style={{ color: 'var(--green)', fontWeight: 700 }}>●</span> Paper trading on live prices</span>
           <span style={{ color: 'var(--border)' }}>|</span>
-          <span style={{ color: 'var(--text-faint)' }}><span style={{ color: 'var(--green)', fontWeight: 700 }}>● LIVE</span> paper & live execution</span>
+          <span style={{ color: 'var(--text-faint)' }}><span style={{ color: 'var(--text)', fontWeight: 700 }}>Auto</span> stop-loss &amp; target</span>
           <span style={{ color: 'var(--border)' }}>|</span>
           <span style={{ color: 'var(--text-faint)' }}><span style={{ color: 'var(--text)', fontWeight: 700 }}>5 yrs</span> backtest</span>
         </div>
@@ -159,15 +159,15 @@ export default function LandingPage() {
             Get started in 2 minutes
           </h2>
           <p style={{ fontSize: 13, lineHeight: 1.5, color: 'var(--text-sub)', margin: '0 0 16px' }}>
-            Create your account, connect your broker, and start trading with automated strategies.
-            No credit card required.
+            Sign in with your plan, connect your broker, and watch the strategies trade in paper mode
+            on live market prices before any real money is involved.
           </p>
-          <Link href="/live" style={{
+          <Link href="/auth" style={{
             display: 'inline-block', padding: '8px 20px', borderRadius: 'var(--radius-sm)', fontSize: 13,
             fontWeight: 700, letterSpacing: '0.02em', textDecoration: 'none',
             background: 'var(--gradient-primary)',
             color: 'var(--text-inverse)',
-          }}>Create Free Account</Link>
+          }}>Sign In</Link>
         </div>
       </main>
 
