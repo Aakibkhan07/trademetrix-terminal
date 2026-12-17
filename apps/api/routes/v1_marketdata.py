@@ -380,23 +380,34 @@ async def _quotes_with_broker_first(symbols: list[str], current_user) -> list:
     from core.models import Quote
     from providers.yahoo import fetch_quotes
 
+    from market import quote_cache
+    from market.cache import market_cache
+
     broker_quotes: dict[str, Quote] = {}
+    ages = shared_socket.feed_status(symbols).get("seconds_since_last_tick", {})
+    for s in symbols:
+        hit = quote_cache.cached_quote(s, market_cache.get_tick(s), ages.get(s))
+        if hit is not None:
+            broker_quotes[s] = hit
+    to_fetch = [s for s in symbols if s not in broker_quotes]
     try:
-        service = EngineService()
-        # Market-data broker, for the same reason as the feed above. Falls back to the
-        # execution broker when the tenant has made no separate choice, so every
-        # existing tenant resolves to exactly what it resolved to before.
-        broker = await _broker_service.resolve_market_data_broker(current_user.id)
-        if broker:
-            adapter = shared_socket.get_broker_adapter(broker)
-            if adapter is None:
-                engine = await service._get_engine(current_user.id, broker)
-                adapter = getattr(engine, "_adapter", None)
-            if adapter is not None and callable(getattr(adapter, "get_quotes", None)):
-                quotes = await adapter.get_quotes(symbols)
-                for q in quotes:
-                    if q.last_price and float(q.last_price) > 0:
-                        broker_quotes[q.symbol] = q
+        if to_fetch:
+            service = EngineService()
+            # Market-data broker, for the same reason as the feed above. Falls back to the
+            # execution broker when the tenant has made no separate choice, so every
+            # existing tenant resolves to exactly what it resolved to before.
+            broker = await _broker_service.resolve_market_data_broker(current_user.id)
+            if broker:
+                adapter = shared_socket.get_broker_adapter(broker)
+                if adapter is None:
+                    engine = await service._get_engine(current_user.id, broker)
+                    adapter = getattr(engine, "_adapter", None)
+                if adapter is not None and callable(getattr(adapter, "get_quotes", None)):
+                    quotes = await adapter.get_quotes(to_fetch)
+                    quote_cache.remember(quotes)
+                    for q in quotes:
+                        if q.last_price and float(q.last_price) > 0:
+                            broker_quotes[q.symbol] = q
     except Exception as e:
         logger.warning("Broker-first quotes failed for %s: %s", current_user.id, e)
 

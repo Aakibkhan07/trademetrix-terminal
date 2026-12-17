@@ -321,3 +321,13 @@ def _live_orders_enabled_for_live_path_tests(monkeypatch):
     from core.config import settings
 
     monkeypatch.setattr(settings, "live_orders_enabled", True)
+
+
+@pytest.fixture(autouse=True)
+def _empty_quote_cache():
+    """Quotes cached by one test must not answer another test's quote call."""
+    from market import quote_cache
+
+    quote_cache.clear()
+    yield
+    quote_cache.clear()
