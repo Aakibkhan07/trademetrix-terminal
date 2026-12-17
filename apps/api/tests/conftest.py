@@ -309,3 +309,15 @@ def auth_headers() -> dict:
         return _SESSION_AUTH
     _SESSION_AUTH = _apply_test_mocks()
     return _SESSION_AUTH
+
+
+@pytest.fixture(autouse=True)
+def _live_orders_enabled_for_live_path_tests(monkeypatch):
+    """The suite exercises the live order path, so it runs with live orders switched on.
+
+    Production keeps them off (``LIVE_ORDERS_ENABLED`` unset); ``test_paper_lock.py``
+    turns this back off to test that default.
+    """
+    from core.config import settings
+
+    monkeypatch.setattr(settings, "live_orders_enabled", True)

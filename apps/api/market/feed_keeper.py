@@ -108,23 +108,40 @@ async def _load_credential_rows() -> list[dict]:
     return list(res.data or [])
 
 
-def login_changed(rows: list[dict], broker: str, started_cipher: str | None,
-                  now: datetime | None = None) -> bool:
+def _row_token(row: dict) -> str:
+    from core.security import decrypt_broker_credentials
+
+    enc = row.get("encrypted_access_token") or (
+        row.get("encrypted_secret_key") if row.get("broker") == "dhan" else None
+    )
+    return decrypt_broker_credentials(enc) if enc else ""
+
+
+def login_changed(rows: list[dict], broker: str, started_hash: str | None,
+                  now: datetime | None = None, token_of=None) -> bool:
     """True when the login the feed would use now holds a different token than the running feed.
 
     A feed keeps the token it started with. If that token had expired, the feed gives up
     on the broker and streams from the fallback for the rest of the day, so a morning
-    re-auth never reached it. A new token means the feed should restart on it.
+    re-auth never reached it. A new token means the feed should restart on it. The
+    tokens are compared decrypted: the stored ciphertext changes on every re-encrypt.
     """
-    if started_cipher is None:
+    from market.data_socket import token_fingerprint
+
+    token_of = token_of or _row_token
+    if started_hash is None:
         return False
     owner = pick_feed_owner(rows, now)
     if owner is None or owner[1] != broker:
         return False
     for r in rows:
         if (r.get("user_id"), r.get("broker")) == owner:
-            current = r.get("encrypted_access_token") or r.get("encrypted_secret_key") or ""
-            return bool(current) and current != started_cipher
+            try:
+                current = token_of(r)
+            except Exception as e:  # noqa: BLE001 - an unreadable row must not restart the feed
+                logger.warning("Feed keeper could not read the %s token: %s", broker, e)
+                return False
+            return bool(current) and token_fingerprint(current) != started_hash
     return False
 
 
@@ -145,7 +162,7 @@ async def ensure_feed_running(reason: str = "keeper") -> str | None:
     running = shared_socket.running_feeds()
     if running:
         broker = running[0]
-        if not login_changed(rows, broker, shared_socket.feed_token_cipher(broker)):
+        if not login_changed(rows, broker, shared_socket.feed_token_hash(broker)):
             return broker
         logger.info("Feed keeper: %s login refreshed after the feed started, restarting the feed", broker)
         await shared_socket.stop_broker_feed(broker)

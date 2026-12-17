@@ -193,6 +193,12 @@ class Settings(BaseSettings):
     #: paper test measures that choice. Set ITM_STRIKE_SNAP=true to bring the snap back.
     itm_strike_snap: bool = False
 
+    # ── Live orders ─────────────────────────────────────────────────────────
+    #: Off: every order, from any source (manual, strategy, mirror, TradingView webhook),
+    #: is filled on the paper book and never reaches a broker. The platform is paper-only
+    #: until broker empanelment; set LIVE_ORDERS_ENABLED=true only then.
+    live_orders_enabled: bool = False
+
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
 
 
