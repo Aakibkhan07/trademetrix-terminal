@@ -9,7 +9,30 @@ import { DAILY_LOGIN_BROKERS, guideFor } from './setupGuides'
 type Step = 'guide' | 'keys' | 'done'
 
 /** Field keys the form knows how to send. Anything else in the metadata is ignored. */
-type FieldKey = 'api_key' | 'secret_key' | 'client_id' | 'client_code' | 'totp_secret'
+type FieldKey = 'api_key' | 'secret_key' | 'client_id' | 'client_code' | 'totp_secret' | 'app_id'
+
+const FIELD_KEYS: readonly string[] = ['api_key', 'secret_key', 'client_id', 'client_code', 'totp_secret', 'app_id']
+
+/** True when the broker needs a browser login after the keys are saved. */
+export function needsBrowserLogin(meta: BrokerMeta | undefined): boolean {
+  return Boolean(
+    meta?.oauth_available
+    || meta?.connect_flow === 'kite_request_token'
+    || meta?.connect_flow === 'dhan_consent',
+  )
+}
+
+/**
+ * Where the broker sends the user back after logging in, for the user to paste into the
+ * broker's app. Dhan returns to this page, which finishes the login with the session the
+ * user already has, so its address is this site's own Brokers page.
+ */
+export function redirectUrlFor(meta: BrokerMeta | undefined): string | undefined {
+  if (meta?.connect_flow === 'dhan_consent' && typeof window !== 'undefined') {
+    return `${window.location.origin}/brokers`
+  }
+  return meta?.redirect_uri
+}
 
 /**
  * Sends the browser to the broker's login page in this same tab.
@@ -20,7 +43,10 @@ type FieldKey = 'api_key' | 'secret_key' | 'client_id' | 'client_code' | 'totp_s
  */
 export async function startBrokerLogin(broker: string, meta: BrokerMeta | undefined): Promise<'redirected' | 'none'> {
   let url = ''
-  if (meta?.connect_flow === 'kite_request_token' || broker === 'zerodha') {
+  if (meta?.connect_flow === 'dhan_consent') {
+    const r = await api.brokers.dhanLoginUrl()
+    url = r.auth_url || ''
+  } else if (meta?.connect_flow === 'kite_request_token' || broker === 'zerodha') {
     const r = await api.brokers.zerodhaLoginUrl() as { login_url?: string }
     url = r.login_url || ''
   } else if (meta?.oauth_available) {
@@ -32,6 +58,14 @@ export async function startBrokerLogin(broker: string, meta: BrokerMeta | undefi
   if (!url) return 'none'
   window.location.href = url
   return 'redirected'
+}
+
+/** The extra details some brokers need, sent apart from the main keys. */
+function extraParams(values: Record<FieldKey, string>): Record<string, string> | undefined {
+  const out: Record<string, string> = {}
+  if (values.totp_secret.trim()) out.totp_secret = values.totp_secret.trim()
+  if (values.app_id.trim()) out.app_id = values.app_id.trim()
+  return Object.keys(out).length ? out : undefined
 }
 
 function StepDots({ step, hasGuide }: { step: Step; hasGuide: boolean }) {
@@ -96,7 +130,7 @@ export function ConnectWizard({
   const hasGuide = guide.steps.length > 0
   const [step, setStep] = useState<Step>(hasGuide ? 'guide' : 'keys')
   const [values, setValues] = useState<Record<FieldKey, string>>({
-    api_key: '', secret_key: '', client_id: '', client_code: '', totp_secret: '',
+    api_key: '', secret_key: '', client_id: '', client_code: '', totp_secret: '', app_id: '',
   })
   const [shown, setShown] = useState<Record<string, boolean>>({})
   const [role, setRole] = useState<CredentialRole>('execution')
@@ -109,11 +143,12 @@ export function ConnectWizard({
     return [...(meta?.fields || []), ...(meta?.additional_params_fields || [])].filter(f => {
       if (seen.includes(f.key)) return false
       seen.push(f.key)
-      return ['api_key', 'secret_key', 'client_id', 'client_code', 'totp_secret'].includes(f.key)
+      return FIELD_KEYS.includes(f.key)
     })
   }, [meta])
 
-  const needsLogin = Boolean(meta?.oauth_available || meta?.connect_flow === 'kite_request_token')
+  const needsLogin = needsBrowserLogin(meta)
+  const redirectUrl = redirectUrlFor(meta)
   const asksPassword = fields.some(f => f.key === 'secret_key' && /password|pin/i.test(f.label))
 
   const setValue = (key: FieldKey, v: string) => setValues(prev => ({ ...prev, [key]: v }))
@@ -136,7 +171,7 @@ export function ConnectWizard({
         secret_key: values.secret_key,
         client_id: values.client_id.trim() || undefined,
         client_code: values.client_code.trim() || undefined,
-        additional_params: values.totp_secret.trim() ? { totp_secret: values.totp_secret.trim() } : undefined,
+        additional_params: extraParams(values),
       })
       onSaved(needsLogin ? `${displayName} keys saved. Log in to finish.` : `${displayName} connected.`)
       setStep('done')
@@ -182,10 +217,10 @@ export function ConnectWizard({
           <ol style={{ margin: 0, paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 14, lineHeight: 1.45 }}>
             {guide.steps.map(s => <li key={s}>{s}</li>)}
           </ol>
-          {guide.needsRedirect && meta?.redirect_uri && (
+          {guide.needsRedirect && redirectUrl && (
             <div>
               <p className="t-label" style={{ margin: '0 0 4px' }}>Redirect URL</p>
-              <CopyRow value={meta.redirect_uri} />
+              <CopyRow value={redirectUrl} />
             </div>
           )}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>

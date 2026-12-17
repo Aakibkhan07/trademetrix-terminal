@@ -95,6 +95,8 @@ export interface BrokerMeta {
   auth_verified?: boolean
   /** How the login works when it is not the generic OAuth one (Zerodha: `kite_request_token`). */
   connect_flow?: string
+  /** True for a broker with no working order connection yet; listed as coming soon. */
+  coming_soon?: boolean
   /** The address to paste into the broker's API app as its redirect URL. */
   redirect_uri?: string
 }
@@ -619,6 +621,10 @@ export const api = {
       request(`/brokers/credentials/${broker}?role=${encodeURIComponent(role)}`, { method: 'DELETE' }),
     authUrl: (broker: string) => request(`/brokers/${broker}/auth-url`),
     zerodhaLoginUrl: () => request('/brokers/zerodha/login-url'),
+    /** Dhan: starts the login and returns the Dhan page to open. */
+    dhanLoginUrl: () => request<{ auth_url?: string }>('/brokers/dhan/login-url'),
+    /** Dhan: finishes the login with the tokenId Dhan returns to the Brokers page. */
+    dhanExchange: (tokenId: string) => request('/brokers/dhan/exchange', { method: 'POST', body: { token_id: tokenId } }),
     zerodhaExchangeRequestToken: (requestToken: string) => request('/brokers/zerodha/exchange-request-token', { method: 'POST', body: { request_token: requestToken } }),
     fyersExchangeCode: (authCode: string) => request('/brokers/fyers/exchange-code', { method: 'POST', body: { auth_code: authCode } }),
     fyersReAuth: () => request('/brokers/fyers/re-auth', { method: 'POST' }),

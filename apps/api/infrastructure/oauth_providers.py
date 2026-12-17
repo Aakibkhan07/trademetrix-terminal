@@ -45,38 +45,8 @@ class FyersOAuthProvider(BrokerOAuthProvider):
         return BrokerTokenResult(access_token=data["access_token"])
 
 
-class DhanOAuthProvider(BrokerOAuthProvider):
-    name = "dhan"
-
-    def build_auth_url(self, config: BrokerOAuthConfig, state: str) -> str:
-        params = urlencode({
-            "client_id": config.client_id,
-            "redirect_uri": config.redirect_uri,
-            "response_type": "code",
-            "state": state,
-        })
-        return f"https://api.dhan.co/v2/oauth/authorize?{params}"
-
-    async def exchange_code(self, config: BrokerOAuthConfig, secret_key: str, code: str) -> BrokerTokenResult:
-        from core.http_client import get_http_client
-
-        client = await get_http_client()
-        resp = await client.post(
-            "https://api.dhan.co/v2/oauth/token",
-            data={
-                "client_id": config.client_id,
-                "client_secret": secret_key,
-                "code": code,
-                "grant_type": "authorization_code",
-                "redirect_uri": config.redirect_uri,
-            },
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
-        )
-        data = resp.json()
-        if resp.status_code != 200 or not data.get("access_token"):
-            msg = data.get("message", data.get("error_description", "unknown"))
-            raise ValueError(f"Dhan auth failed: {msg}")
-        return BrokerTokenResult(access_token=data["access_token"])
+# Dhan has no OAuth redirect flow of this shape. It logs in through its API key
+# consent flow in broker_connect/dhan_consent.py, so it has no provider here.
 
 
 class UpstoxOAuthProvider(BrokerOAuthProvider):
@@ -118,7 +88,6 @@ class UpstoxOAuthProvider(BrokerOAuthProvider):
 
 _oauth_providers: dict[str, BrokerOAuthProvider] = {
     "fyers": FyersOAuthProvider(),
-    "dhan": DhanOAuthProvider(),
     "upstox": UpstoxOAuthProvider(),
 }
 
@@ -133,7 +102,19 @@ def get_oauth_provider(broker: str) -> BrokerOAuthProvider:
 def get_redirect_uri(broker: str) -> str:
     redirect_map = {
         "fyers": FYERS_REDIRECT_URI,
-        "dhan": settings.dhan_redirect_uri or "https://api.trademetrix.co/api/v1/brokers/dhan/callback",
-        "upstox": settings.upstox_redirect_uri or "https://api.trademetrix.co/api/v1/brokers/upstox/callback",
+        "dhan": settings.dhan_redirect_uri or _same_host_callback("dhan"),
+        "upstox": settings.upstox_redirect_uri or _same_host_callback("upstox"),
     }
     return redirect_map.get(broker, "")
+
+
+def _same_host_callback(broker: str) -> str:
+    """The callback on the same API host as the Fyers one, which is the one configured.
+
+    The defaults pointed at api.trademetrix.co, a host this deployment does not serve, so
+    the redirect URL shown in the setup guide sent the login nowhere.
+    """
+    marker = "/fyers/callback"
+    if marker in FYERS_REDIRECT_URI:
+        return FYERS_REDIRECT_URI.replace(marker, f"/{broker}/callback")
+    return f"https://api.trademetrix.co/api/v1/brokers/{broker}/callback"

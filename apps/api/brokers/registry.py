@@ -67,31 +67,25 @@ _register_broker_meta("angelone", {
 _register_broker_meta("dhan", {
     "display_name": "Dhan",
     "auth_type": "oauth",
-    "description": "Connect your Dhan trading account via OAuth",
+    "description": "Connect Dhan with an API key and secret, then log in each day",
     "fields": [
-        {"key": "client_id", "label": "Client ID", "placeholder": "Your Dhan Client ID", "required": True},
-        {"key": "secret_key", "label": "Client Secret", "type": "password", "placeholder": "Your Dhan Client Secret", "required": True},
+        {"key": "client_id", "label": "Dhan Client ID", "placeholder": "Your 10-digit Dhan Client ID", "required": True},
+        {"key": "secret_key", "label": "API Secret", "type": "password", "placeholder": "Your Dhan API secret", "required": True},
     ],
-    "has_additional_params": False,
-    "instructions": "1. Go to api.dhan.co\n2. Create an application\n3. Copy Client ID & Secret here\n4. Click Authorize to complete OAuth",
-    "oauth_available": True,
+    "has_additional_params": True,
+    "additional_params_fields": [
+        {"key": "app_id", "label": "API Key", "placeholder": "Your Dhan API key", "required": True},
+    ],
+    "instructions": "1. Log in to web.dhan.co and open DhanHQ Trading APIs\n2. Create an API key; paste the redirect URL shown here\n3. Copy the API key and secret, and your Client ID\n4. Enter them here, then log in to Dhan",
+    # Dhan's v2 login for individuals is the API key consent flow in
+    # broker_connect/dhan_consent.py, not a standard OAuth code exchange.
+    "oauth_available": False,
+    "connect_flow": "dhan_consent",
     #: Dhan issues a *numeric* client id (10 digits for current accounts). Nothing in the
     #: save path checked the shape, so `c7524fc5` -- eight hex characters, never a Dhan
     #: client id -- was stored against the owner's account and supplied to every Dhan call.
-    #: Dhan answered `401 Invalid_Authentication` for it, which is byte-identical to the
-    #: answer for a genuinely expired token, so the stored value read as a token problem and
-    #: sent the investigation after the token instead of the id that was actually wrong.
     #: Enforced in `BrokerService.save_credentials`.
     "client_id_pattern": r"^\d{8,12}$",
-    # Measured against the live API on 2026-10-09: all four active Dhan credentials
-    # authenticate-fail. One user (1100793385) has a well-formed numeric client id and
-    # Dhan answers `DH-901 "Client ID or user generated access token is invalid or
-    # expired"`; the other three hold placeholder client ids (`DHAN-TEST`,
-    # `TEST-DHAN-CLIENT-ID`, `DHAN-CLIENT`) which can never authenticate.
-    # The adapter itself is correct -- endpoint, base URL and headers were all confirmed
-    # against api.dhan.co/v2. This flag records the credential state, not a code defect.
-    # Set to None (the default) once real tokens are in place and this authenticates.
-    "auth_verified": False,
 })
 
 _register_broker_meta("upstox", {
@@ -105,11 +99,8 @@ _register_broker_meta("upstox", {
     "has_additional_params": False,
     "instructions": "1. Go to upstox.com/api\n2. Create an application\n3. Copy API Key & Secret here\n4. Click Authorize to complete OAuth",
     "oauth_available": True,
-    # Measured against the live API on 2026-10-09: both active Upstox credentials hold
-    # placeholder client ids (`UPSTOX-TEST`, `UPSTOX-KEY`) and authentication fails with
-    # "invalid access_token". The adapter is correct; the stored credentials are not real.
-    # Set to None once real OAuth tokens are connected.
-    "auth_verified": False,
+    # Shown again (Dec 17): the Oct 9 failures were placeholder test credentials, not the
+    # adapter, and hiding Upstox left no way to connect real keys.
 })
 
 _register_broker_meta("aliceblue", {
@@ -146,7 +137,7 @@ _register_broker_meta("fivepaisa", {
 })
 
 _register_broker_meta("finvasia", {
-    "display_name": "Finvasia",
+    "display_name": "Shoonya (Finvasia)",
     "auth_type": "credentials",
     "description": "Login with Finvasia credentials + TOTP",
     "fields": [
@@ -212,6 +203,8 @@ _register_broker_meta("lemonn", {
     "display_name": "Lemonn",
     "auth_type": "credentials",
     "description": "Save your Lemonn credentials now — live trading activates when Lemonn launches its public API",
+    # No working order connection yet: the Brokers page lists it under Coming soon.
+    "coming_soon": True,
     "fields": [
         {"key": "client_code", "label": "Client ID", "placeholder": "Your Lemonn Client ID / Mobile", "required": True},
         {"key": "secret_key", "label": "Password / PIN", "type": "password", "placeholder": "Your Lemonn Password or PIN", "required": True},
@@ -225,6 +218,8 @@ _register_broker_meta("hdfc", {
     "display_name": "HDFC Securities",
     "auth_type": "credentials",
     "description": "Save your HDFC Securities credentials now — live trading activates when HDFC Securities launches its public API",
+    # No working order connection yet: the Brokers page lists it under Coming soon.
+    "coming_soon": True,
     "fields": [
         {"key": "client_code", "label": "Client ID", "placeholder": "Your HDFC Securities Client ID", "required": True},
         {"key": "secret_key", "label": "Password", "type": "password", "placeholder": "Your HDFC Securities Password", "required": True},
@@ -238,6 +233,8 @@ _register_broker_meta("iifl", {
     "display_name": "IIFL Securities",
     "auth_type": "credentials",
     "description": "Save your IIFL Securities credentials now — live trading activates when IIFL Securities launches its public API",
+    # No working order connection yet: the Brokers page lists it under Coming soon.
+    "coming_soon": True,
     "fields": [
         {"key": "client_code", "label": "Client Code", "placeholder": "Your IIFL Securities Client Code", "required": True},
         {"key": "secret_key", "label": "Password", "type": "password", "placeholder": "Your IIFL Securities Password", "required": True},
@@ -251,6 +248,8 @@ _register_broker_meta("motilal", {
     "display_name": "Motilal Oswal",
     "auth_type": "credentials",
     "description": "Save your Motilal Oswal credentials now — live trading activates when Motilal Oswal launches its public API",
+    # No working order connection yet: the Brokers page lists it under Coming soon.
+    "coming_soon": True,
     "fields": [
         {"key": "client_code", "label": "Client Code", "placeholder": "Your Motilal Oswal Client Code", "required": True},
         {"key": "secret_key", "label": "Password", "type": "password", "placeholder": "Your Motilal Oswal Password", "required": True},
@@ -264,6 +263,8 @@ _register_broker_meta("geojit", {
     "display_name": "Geojit",
     "auth_type": "credentials",
     "description": "Save your Geojit credentials now — live trading activates when Geojit launches its public API",
+    # No working order connection yet: the Brokers page lists it under Coming soon.
+    "coming_soon": True,
     "fields": [
         {"key": "client_code", "label": "Client ID", "placeholder": "Your Geojit Client ID", "required": True},
         {"key": "secret_key", "label": "Password", "type": "password", "placeholder": "Your Geojit Password", "required": True},
@@ -277,6 +278,8 @@ _register_broker_meta("reliance", {
     "display_name": "Reliance Securities",
     "auth_type": "credentials",
     "description": "Save your Reliance Securities credentials now — live trading activates when Reliance Securities launches its public API",
+    # No working order connection yet: the Brokers page lists it under Coming soon.
+    "coming_soon": True,
     "fields": [
         {"key": "client_code", "label": "Client Code", "placeholder": "Your Reliance Securities Client Code", "required": True},
         {"key": "secret_key", "label": "Password", "type": "password", "placeholder": "Your Reliance Securities Password", "required": True},
@@ -290,6 +293,8 @@ _register_broker_meta("axis", {
     "display_name": "Axis Securities",
     "auth_type": "credentials",
     "description": "Save your Axis Securities credentials now — live trading activates when Axis Securities launches its public API",
+    # No working order connection yet: the Brokers page lists it under Coming soon.
+    "coming_soon": True,
     "fields": [
         {"key": "client_code", "label": "Client Code", "placeholder": "Your Axis Securities Client Code", "required": True},
         {"key": "secret_key", "label": "Password", "type": "password", "placeholder": "Your Axis Securities Password", "required": True},
@@ -423,6 +428,8 @@ _register_broker_meta("icici", {
     "display_name": "ICICI Direct",
     "auth_type": "credentials",
     "description": "Save your ICICI Direct credentials — public API pending",
+    # No working order connection yet: the Brokers page lists it under Coming soon.
+    "coming_soon": True,
     "fields": [
         {"key": "client_code", "label": "Client Code", "placeholder": "Your ICICI Direct Client Code", "required": True},
         {"key": "secret_key", "label": "Password", "type": "password", "placeholder": "Your ICICI Direct Password", "required": True},

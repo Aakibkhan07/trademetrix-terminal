@@ -1,4 +1,29 @@
+/**
+ * Brokers with their official app icon saved in /public/brokers. The icons are the
+ * brokers' own App Store icons, kept as local files because the site's content security
+ * policy blocks images from other hosts. Any other broker falls back to the drawn mark
+ * or its first letter below.
+ */
+const ICON_BROKERS = new Set([
+  'aliceblue', 'angelone', 'axis', 'choice', 'dhan', 'finvasia', 'fivepaisa', 'flattrade',
+  'fyers', 'geojit', 'groww', 'hdfc', 'icici', 'iifl', 'kotakneo', 'lemonn', 'motilal',
+  'nuvama', 'paytmmoney', 'samco', 'sharekhan', 'tradejini', 'upstox', 'zebu', 'zerodha',
+])
+
 export function BrokerLogo({ broker, size = 32 }: { broker: string; size?: number }) {
+  if (ICON_BROKERS.has(broker)) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- a small static icon; next/image adds nothing here
+      <img
+        src={`/brokers/${broker}.png`}
+        alt=""
+        width={size}
+        height={size}
+        loading="lazy"
+        style={{ display: 'inline-block', verticalAlign: 'middle', borderRadius: Math.round(size * 0.22), flexShrink: 0 }}
+      />
+    )
+  }
   const props = { width: size, height: size, viewBox: "0 0 32 32", fill: "none", xmlns: "http://www.w3.org/2000/svg" }
   const s = { display: "inline-block", verticalAlign: "middle", lineHeight: 0 } as React.CSSProperties
 

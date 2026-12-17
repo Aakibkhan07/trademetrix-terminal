@@ -79,13 +79,15 @@ class TestUiGating:
 
 
 class TestProductionRegistrations:
-    def test_dhan_and_upstox_recorded_unverified(self) -> None:
-        """Both were measured broken against their live APIs; the flag must say so."""
+    def test_dhan_and_upstox_can_be_connected(self) -> None:
+        """Dec 17: the Oct 9 failures were placeholder test credentials. Dhan now uses its
+        real consent login and Upstox its fixed callback, so both are offered again."""
         from brokers.registry import get_broker_metadata
 
         meta = {m["broker"]: m for m in get_broker_metadata()}
-        assert meta["dhan"].get("auth_verified") is False
-        assert meta["upstox"].get("auth_verified") is False
+        assert meta["dhan"].get("auth_verified") is not False
+        assert meta["dhan"].get("connect_flow") == "dhan_consent"
+        assert meta["upstox"].get("auth_verified") is not False
 
     def test_zerodha_not_marked_broken(self) -> None:
         """A guard against a flag flipped too broadly and hiding working brokers."""
