@@ -91,6 +91,12 @@ export interface BrokerMeta {
    *  API, in which case the UI treats the broker as connectable — the credentials endpoint accepts
    *  any broker, so assuming otherwise would reproduce the bug this replaced. */
   execution_adapter_available?: boolean
+  /** False when the broker's login has not been verified against its live API. */
+  auth_verified?: boolean
+  /** How the login works when it is not the generic OAuth one (Zerodha: `kite_request_token`). */
+  connect_flow?: string
+  /** The address to paste into the broker's API app as its redirect URL. */
+  redirect_uri?: string
 }
 
 export interface BrokerCred {

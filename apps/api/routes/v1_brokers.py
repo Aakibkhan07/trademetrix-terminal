@@ -64,17 +64,36 @@ async def list_available_brokers():
     return {"brokers": list_brokers()}
 
 
+def broker_redirect_uri(broker: str) -> str:
+    """The address the user pastes into their broker's API app as the redirect URL.
+
+    The setup guide on the Brokers page shows it with a Copy button: a wrong redirect
+    URL is the most common reason a first broker login fails.
+    """
+    if broker == "zerodha":
+        return ZERODHA_REDIRECT_URI
+    from infrastructure.oauth_providers import get_redirect_uri
+
+    return get_redirect_uri(broker)
+
+
+def _with_redirect(meta: dict) -> dict:
+    uri = broker_redirect_uri(str(meta.get("broker") or ""))
+    return {**meta, "redirect_uri": uri} if uri else meta
+
+
 @router.get("/metadata")
 async def list_broker_metadata():
-    return {"brokers": get_broker_metadata()}
+    return {"brokers": [_with_redirect(m) for m in get_broker_metadata()]}
 
 
 @router.get("/metadata/{broker}")
 async def broker_metadata(broker: str):
     try:
-        return get_broker_metadata(broker)
+        meta = get_broker_metadata(broker)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    return _with_redirect({"broker": broker, **meta}) if isinstance(meta, dict) else meta
 
 
 @router.get("/credentials")
