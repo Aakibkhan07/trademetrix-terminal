@@ -445,7 +445,11 @@ class BuyerBase(BaseStrategy):
             order_type=OrderType.MARKET,
             product=ProductType.INTRADAY,
             quantity=qty,
-            strategy_id=self.bc.strategy_id,
+            # ``orders.strategy_id`` is a UUID column for builder strategies; a runner
+            # config id such as "B3-straddle-sensex" made every insert fail. The config
+            # id travels in ``reason`` (the tag starts with it) instead.
+            strategy_id=None,
+            reason=tag,
             user_id=user_id,
             instrument_type=InstrumentType.OPT,
             is_paper=True,

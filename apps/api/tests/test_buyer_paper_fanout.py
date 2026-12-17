@@ -144,3 +144,13 @@ def test_hero_zero_can_size_at_least_one_lot():
     hz = HeroZero(cfg)
     lots, qty, _ = hz._premium_size(30.0, 30.0 * 0.6, 65)
     assert lots >= 1 and qty >= 65
+
+
+async def test_order_carries_the_config_id_in_reason_not_the_uuid_column(gate):
+    """orders.strategy_id is a UUID column; a config id there made every insert fail."""
+    s = _strategy()
+    s._mirror_user_ids = AsyncMock(return_value=[])
+    await s._place_order("BSE:SENSEX26D1783000CE", "BUY", 20, "B1-momentum:entry", premium=196.7)
+    order = gate.await_args_list[0].args[1]
+    assert order.strategy_id is None
+    assert order.reason == "B1-momentum:entry"

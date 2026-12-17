@@ -44,11 +44,12 @@ function isAuthVerified(meta: BrokerMeta | undefined): boolean {
   return (meta as { auth_verified?: boolean } | undefined)?.auth_verified !== false
 }
 
-/** Brokers outside Indian equities and F&O, listed in their own group. */
-const GLOBAL_BROKERS = new Set(['alpaca', 'binance', 'bybit', 'delta', 'interactive_brokers', 'mt5', 'oanda', 'okx'])
+/** Brokers outside Indian equities and F&O, listed in their own group. Grouping only:
+ *  which brokers are available still comes from the server's metadata. */
+const GLOBAL_BROKERS: readonly string[] = ['alpaca', 'binance', 'bybit', 'delta', 'interactive_brokers', 'mt5', 'oanda', 'okx']
 
 /** Brokers whose login token lasts one trading day and needs a morning re-auth. */
-const DAILY_LOGIN_BROKERS = new Set(['fyers', 'zerodha', 'upstox', 'angelone'])
+const DAILY_LOGIN_BROKERS: readonly string[] = ['fyers', 'zerodha', 'upstox', 'angelone']
 
 export default function BrokersPage() {
   const [credentials, setCredentials] = useState<BrokerCred[]>([])
@@ -278,8 +279,8 @@ export default function BrokersPage() {
 
   const q = search.trim().toLowerCase()
   const matching = availableBrokers.filter(b => !q || displayName(b).toLowerCase().includes(q) || b.includes(q))
-  const indianBrokers = matching.filter(b => !GLOBAL_BROKERS.has(b))
-  const globalBrokers = matching.filter(b => GLOBAL_BROKERS.has(b))
+  const indianBrokers = matching.filter(b => !GLOBAL_BROKERS.includes(b))
+  const globalBrokers = matching.filter(b => GLOBAL_BROKERS.includes(b))
 
   const tokenBadge = (c: BrokerCred) => {
     if (!c.token_expires_at) return null
@@ -415,7 +416,7 @@ export default function BrokersPage() {
                           apart, and cannot tell which card is which. */}
                       {credRole(c) === 'market_data' ? 'Prices only' : 'Prices + orders (paper mode)'} &middot; Added {new Date(c.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}
                     </p>
-                    {c.is_active && DAILY_LOGIN_BROKERS.has(c.broker) && (
+                    {c.is_active && DAILY_LOGIN_BROKERS.includes(c.broker) && (
                       <p className="t-faint" style={{ margin: '4px 0 0', fontSize: 12 }}>
                         Login lasts one day. Re-auth each morning before 9:15.
                       </p>
