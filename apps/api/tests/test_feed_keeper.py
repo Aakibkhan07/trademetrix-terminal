@@ -1,4 +1,4 @@
-"""Market feed keeper: picks a usable broker login and never restarts a running feed."""
+"""Market feed keeper: picks a usable broker login and restarts a running feed only after a re-auth."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -64,12 +64,21 @@ def test_dhan_login_with_secret_key_counts(monkeypatch):
 
 
 class _FakeSocket:
-    def __init__(self, running=None):
+    def __init__(self, running=None, cipher=None):
         self.running = list(running or [])
         self.started = []
+        self.stopped = []
+        self.cipher = cipher
 
     def running_feeds(self):
         return list(self.running)
+
+    def feed_token_cipher(self, broker):
+        return self.cipher
+
+    async def stop_broker_feed(self, broker):
+        self.stopped.append(broker)
+        self.running.remove(broker)
 
     async def start_broker_feed(self, user_id, broker_type, symbols):
         self.started.append((user_id, broker_type, len(symbols)))
@@ -80,15 +89,38 @@ class _FakeSocket:
 async def test_ensure_feed_leaves_running_feed_alone(monkeypatch):
     import market.data_socket as ds
 
-    fake = _FakeSocket(running=["fyers"])
+    monkeypatch.delenv("FEED_OWNER_USER_ID", raising=False)
+    fake = _FakeSocket(running=["fyers"], cipher="enc")
     monkeypatch.setattr(ds, "shared_socket", fake)
 
-    async def boom():
-        raise AssertionError("must not read logins when a feed is running")
+    async def rows():
+        return [_row("owner", token_expires_at=(datetime.now(UTC) + timedelta(hours=5)).isoformat())]
 
-    monkeypatch.setattr(feed_keeper, "_load_credential_rows", boom)
+    monkeypatch.setattr(feed_keeper, "_load_credential_rows", rows)
     assert await feed_keeper.ensure_feed_running() == "fyers"
-    assert fake.started == []
+    assert fake.started == [] and fake.stopped == []
+
+
+@pytest.mark.asyncio
+async def test_ensure_feed_restarts_after_reauth(monkeypatch):
+    import market.alert_checker as ac
+    import market.data_socket as ds
+
+    monkeypatch.delenv("FEED_OWNER_USER_ID", raising=False)
+    fake = _FakeSocket(running=["fyers"], cipher="old-expired-token")
+    monkeypatch.setattr(ds, "shared_socket", fake)
+
+    async def rows():
+        return [_row("owner", token_expires_at=(datetime.now(UTC) + timedelta(hours=5)).isoformat())]
+
+    async def noop():
+        return None
+
+    monkeypatch.setattr(feed_keeper, "_load_credential_rows", rows)
+    monkeypatch.setattr(ac, "start_alert_checker", noop)
+    assert await feed_keeper.ensure_feed_running() == "fyers"
+    assert fake.stopped == ["fyers"]
+    assert fake.started and fake.started[0][:2] == ("owner", "fyers")
 
 
 @pytest.mark.asyncio
@@ -128,3 +160,19 @@ def test_sensex_streams_from_fyers_not_yahoo():
     assert "NSE:RELIANCE-EQ" in main
     assert sector == ["NSE:NIFTYIT-INDEX", "NSE:NIFTYGSEC-INDEX"]
     assert yahoo == []
+
+
+def test_login_changed_restarts_only_for_a_new_token(monkeypatch):
+    monkeypatch.delenv("FEED_OWNER_USER_ID", raising=False)
+    rows = [_row("u1", encrypted_access_token="new-cipher")]
+    # Feed started with the old (expired) token, then the user re-authed.
+    assert feed_keeper.login_changed(rows, "fyers", "old-cipher", NOW)
+    # Same token: leave the running feed alone.
+    assert not feed_keeper.login_changed(rows, "fyers", "new-cipher", NOW)
+    # Unknown start token, or the newest login is another broker: no restart.
+    assert not feed_keeper.login_changed(rows, "fyers", None, NOW)
+    assert not feed_keeper.login_changed(rows, "dhan", "old-cipher", NOW)
+    # The new login is itself unusable: no restart.
+    expired = [_row("u1", encrypted_access_token="new-cipher",
+                    token_expires_at=(NOW - timedelta(minutes=1)).isoformat())]
+    assert not feed_keeper.login_changed(expired, "fyers", "old-cipher", NOW)
