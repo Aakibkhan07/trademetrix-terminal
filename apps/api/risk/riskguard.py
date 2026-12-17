@@ -5,7 +5,14 @@ from core.capabilities import resolve_capabilities_by_id
 from core.db import async_supabase, get_supabase
 from core.models import NormalizedOrder, RiskSettings
 from core.safe_query import async_safe_execute, async_safe_insert, async_safe_single, async_safe_update
-from risk.helpers import compute_daily_pnl_fifo, get_current_capital_usage, get_drawdown, get_open_position_count
+from risk.helpers import (
+    compute_daily_pnl_fifo,
+    get_current_capital_usage,
+    get_drawdown,
+    get_open_position_count,
+    open_quantity,
+    reduces_position,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +38,11 @@ class RiskGuard:
         if not order.is_paper and not settings.is_live:
             return {"allowed": False, "reason": "LIVE mode not enabled. Enable it first via POST /risk/live/enable with confirm=true."}
 
+        if await self._reduces_position(order):
+            # Closing or shrinking a position lowers risk, so the limits that stop new
+            # risk (capital, size, open positions, daily loss, drawdown) never block it.
+            return {"allowed": True, "reason": ""}
+
         checks = [
             await self._check_live_requires_position_ceiling(order, settings),
             await self._check_max_capital(order, settings),
@@ -45,6 +57,14 @@ class RiskGuard:
                 return check
 
         return {"allowed": True, "reason": ""}
+
+    async def _reduces_position(self, order: NormalizedOrder) -> bool:
+        side = getattr(order.side, "value", order.side) or ""
+        qty = int(order.quantity or 0)
+        if qty <= 0 or not order.symbol:
+            return False
+        held = await open_quantity(self.user_id, order.symbol, order.broker or None)
+        return reduces_position(str(side), qty, held)
 
     async def _check_live_requires_position_ceiling(self, order: NormalizedOrder, settings: RiskSettings) -> dict:
         """A live order needs an explicit position ceiling.

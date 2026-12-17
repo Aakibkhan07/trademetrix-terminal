@@ -316,9 +316,24 @@ class SquareoffService:
                                 await self.run_squareoff_for_user(user)
                         except Exception as e:
                             logger.error("Auto squareoff failed for %s: %s", user_id, e)
+                await self._maybe_settle_expired(now)
             except Exception as e:
                 logger.error("Squareoff loop error: %s", e)
             await asyncio.sleep(30)
+
+    async def _maybe_settle_expired(self, now: datetime) -> None:
+        """Settle expired paper options once at startup and once after each close."""
+        from application.services.expiry_settlement import SETTLE_AFTER, settle_expired_positions
+
+        phase = "close" if now.time() >= SETTLE_AFTER else "start"
+        fire_key = f"expiry:{now.strftime('%Y%m%d')}:{phase}"
+        if fire_key in self._fired:
+            return
+        self._fired.add(fire_key)
+        try:
+            await settle_expired_positions(now)
+        except Exception as e:
+            logger.error("Expiry settlement failed: %s", e)
 
     def _set_cache(self, user_id: str, config: SquareoffConfigModel) -> None:
         self._cache[user_id] = config
