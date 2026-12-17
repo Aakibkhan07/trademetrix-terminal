@@ -19,6 +19,10 @@ class FillEngine:
         # INSTANT / NEXT_TICK modes used to fill every order at the last price, so a
         # BUY LIMIT 100 with the option at 120 "filled" at 120.
         order_type = getattr(order.order_type, "value", str(order.order_type))
+        if getattr(order, "source", "") == "expiry_settlement":
+            # An expired contract settles at the exchange's settlement price, which
+            # the order carries. There is no market to slip against.
+            return self._build_fill(order, order.quantity, float(order.price or 0.0))
         if order_type in ("LIMIT", "SL", "SLM"):
             if self._quote_last_price(market_cache.get_quote(order.symbol)) <= 0:
                 await self._get_fill_price(order)  # primes the cache from the live feed
