@@ -632,14 +632,17 @@
 .t-modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+  background: rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(3px);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 100;
 }
 .t-modal {
-  background: var(--panel-raised);
+  /* --panel-raised is see-through; layer it on the page colour so the page behind
+     a dialog does not show through its text. */
+  background: linear-gradient(var(--panel-raised), var(--panel-raised)), var(--bg);
   border: 1px solid var(--border-hi);
   border-radius: var(--radius-lg);
   padding: var(--space-4);
