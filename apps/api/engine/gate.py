@@ -151,6 +151,7 @@ def _normalized_to_execution_request(user_id: str, order: NormalizedOrder, broke
         source=source,
         execution_request_id=order.client_order_id or "",
         is_paper=order.is_paper,
+        reason=getattr(order, "reason", "") or "",
     )
 
 

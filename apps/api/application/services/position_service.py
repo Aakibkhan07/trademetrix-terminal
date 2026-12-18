@@ -44,6 +44,31 @@ async def paper_run_active(user_id: str) -> bool:
     return bool(row)
 
 
+
+def _with_option_fields(d: dict) -> dict:
+    """Fill instrument type, strike, expiry and option type from an option symbol.
+
+    Paper positions are built from fills and carry only the symbol, so the Positions
+    table showed every option as "EQ" with an empty strike and expiry.
+    """
+    if d.get("strike_price") and d.get("expiry_date") and d.get("instrument_type") == "OPT":
+        return d
+    try:
+        from market.fyers_symbols import parse_option_symbol
+
+        sym = (d.get("symbol") or "").upper()
+        if sym and ":" not in sym:
+            sym = ("BSE:" if sym.startswith(("SENSEX", "BANKEX")) else "NSE:") + sym
+        parts = parse_option_symbol(sym)
+    except Exception:  # noqa: BLE001 - a symbol we cannot parse keeps its fields
+        parts = None
+    if parts:
+        d["instrument_type"] = "OPT"
+        d["strike_price"] = d.get("strike_price") or parts["strike"]
+        d["expiry_date"] = d.get("expiry_date") or parts["expiry"].isoformat()
+        d["option_type"] = d.get("option_type") or parts["option_type"]
+    return d
+
 class PositionService:
     # ── v1_portfolio: GET /api/v1/positions ──────────────────────────────
     async def get_positions_with_broker(self, user_id: str, broker: str | None = None) -> dict:
@@ -79,7 +104,7 @@ class PositionService:
             try:
                 await portfolio_manager.refresh_recent(user_id, broker)
                 positions = await portfolio_manager.get_positions(user_id, broker)
-                return [p.model_dump() for p in positions]
+                return [_with_option_fields(p.model_dump()) for p in positions]
             except Exception:
                 return []
 
@@ -91,7 +116,7 @@ class PositionService:
 
             engine = await EngineService().get_engine_for(user_id, broker)
             positions = await engine.get_positions()
-            return [p.model_dump() for p in positions]
+            return [_with_option_fields(p.model_dump()) for p in positions]
         except BrokerTokenExpiredError:
             raise
         except (ValueError, RuntimeError, CircuitBreakerError):
@@ -121,7 +146,7 @@ class PositionService:
                 open_positions = [p for p in position_manager.get_positions(user_id, broker="paper") if p.is_open]
         out = []
         for p in open_positions:
-            d = p.model_dump(mode="json")
+            d = _with_option_fields(p.model_dump(mode="json"))
             d["last_price"] = round(float(d.get("last_price") or 0.0), 2)
             d["price_live"] = p.symbol in prices
             sym = (d.get("symbol") or "").upper()

@@ -37,6 +37,17 @@ from strategies.base import BaseStrategy, SignalResult
 
 logger = logging.getLogger(__name__)
 
+#: (user_id, symbol) -> strategy_id holding that open paper position. Two strategies
+#: with the same logic (a built-in Trend Rider and its research copy) fired on the
+#: same candle and bought the same option twice for every account.
+_OPEN_HOLDER: dict[tuple[str, str], str] = {}
+
+
+def _claim(user_id: str, symbol: str, strategy_id: str) -> bool:
+    """True when ``strategy_id`` may open ``symbol`` for ``user_id``."""
+    holder = _OPEN_HOLDER.get((user_id, symbol))
+    return holder is None or holder == strategy_id
+
 
 def _norm_cdf(x: float) -> float:
     return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
@@ -427,24 +438,39 @@ class BuyerBase(BaseStrategy):
             self._record_backtest_trade(symbol, side, qty, tag, premium)
             return
         is_buy = side.upper() == "BUY"
+        sid = self.bc.strategy_id
         if is_buy:
             mirrors = await self._mirror_user_ids()
         else:
             mirrors = self._mirror_book.pop(symbol, [])
-        if is_buy or symbol in self._owner_open:
-            owner_ok = await self._submit_paper_order(self.bc.user_id, symbol, side, qty, tag)
+        owner = self.bc.user_id
+        if is_buy and not _claim(owner, symbol, sid):
+            owner_ok = False
+            logger.info("%s: %s already held by %s, entry skipped (tag=%s)",
+                        sid, symbol, _OPEN_HOLDER.get((owner, symbol)), tag)
+        elif is_buy or symbol in self._owner_open:
+            owner_ok = await self._submit_paper_order(owner, symbol, side, qty, tag)
         else:
             owner_ok = False
-            logger.warning("%s: no filled entry for %s, exit not sent (tag=%s)", self.bc.strategy_id, symbol, tag)
+            logger.warning("%s: no filled entry for %s, exit not sent (tag=%s)", sid, symbol, tag)
         if owner_ok:
             if is_buy:
                 self._owner_open.append(symbol)
+                _OPEN_HOLDER[(owner, symbol)] = sid
             elif symbol in self._owner_open:
                 self._owner_open.remove(symbol)
+                if _OPEN_HOLDER.get((owner, symbol)) == sid:
+                    _OPEN_HOLDER.pop((owner, symbol), None)
         filled_mirrors: list[str] = []
         for uid in mirrors:
+            if is_buy and not _claim(uid, symbol, sid):
+                continue
             if await self._submit_paper_order(uid, symbol, side, qty, tag):
                 filled_mirrors.append(uid)
+                if is_buy:
+                    _OPEN_HOLDER[(uid, symbol)] = sid
+                elif _OPEN_HOLDER.get((uid, symbol)) == sid:
+                    _OPEN_HOLDER.pop((uid, symbol), None)
         if is_buy and filled_mirrors:
             self._mirror_book.setdefault(symbol, []).extend(filled_mirrors)
         if owner_ok and not self.bc.backtest_mode:

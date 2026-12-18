@@ -535,6 +535,7 @@ latency_ms=elapsed_ms,
                 broker=req.broker,
                 client_order_id=req.execution_request_id or "",
                 is_paper=req.is_paper,
+                reason=req.reason or "",
             )
         except Exception as e:
             logger.error("Failed to build order: %s", e)

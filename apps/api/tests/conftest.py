@@ -331,3 +331,13 @@ def _empty_quote_cache():
     quote_cache.clear()
     yield
     quote_cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def _clear_buyer_open_holders():
+    """Strategy position claims are process-wide; each test starts with none."""
+    from strategies import buyer_base
+
+    buyer_base._OPEN_HOLDER.clear()
+    yield
+    buyer_base._OPEN_HOLDER.clear()

@@ -93,6 +93,9 @@ class ExecutionRequest(BaseModel):
     source: str = "manual"
     is_paper: bool = False
     execution_request_id: str = ""
+    #: Why the order was placed, e.g. a strategy tag such as "B2-trend-rider:entry".
+    #: Saved on the orders row so the Results page can tie paper trades to a strategy.
+    reason: str = ""
 
 
 class ExecutionResult(BaseModel):
