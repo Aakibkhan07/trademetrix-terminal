@@ -154,7 +154,7 @@ async def get_drawdown(user_id: str, initial_capital: float = 100000.0) -> float
 
         pos_rows = await async_safe_execute(
             supabase.table("positions_snapshot")
-            .select("quantity, average_buy_price, last_price, unrealised_pnl")
+            .select("quantity, average_buy_price, unrealised_pnl")
             .eq("user_id", user_id)
         )
         unrealized_pnl = 0.0

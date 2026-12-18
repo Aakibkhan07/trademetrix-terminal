@@ -58,6 +58,30 @@ async def _await_token_auth(websocket: WebSocket) -> bool:
     return isinstance(token, str) and bool(token) and decode_access_token(token) is not None
 
 
+
+def _drop_expired_options(symbols: list) -> list:
+    """Leave out option symbols whose expiry has passed.
+
+    A browser that kept yesterday's Sensex strikes asked for them again on reconnect,
+    and Fyers rejected the whole batch as invalid symbols.
+    """
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from market.fyers_symbols import parse_option_symbol
+
+    today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    kept = []
+    for sym in symbols or []:
+        if not isinstance(sym, str):
+            continue
+        parts = parse_option_symbol(sym)
+        expiry = parts.get("expiry") if parts else None
+        if expiry is not None and expiry < today:
+            continue
+        kept.append(sym)
+    return kept
+
 @router.websocket("/ws")
 async def marketdata_ws(websocket: WebSocket):
     cookie_ok = _cookie_session_valid(websocket)
@@ -140,7 +164,7 @@ async def marketdata_ws(websocket: WebSocket):
             action = msg.get("action")
 
             if action == "subscribe":
-                symbols = msg.get("symbols", [])
+                symbols = _drop_expired_options(msg.get("symbols", []))
                 subscribed_symbols.update(symbols)
                 pending = symbols
                 for _ in range(10):
